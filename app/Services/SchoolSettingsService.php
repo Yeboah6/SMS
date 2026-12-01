@@ -13,6 +13,26 @@ use Throwable;
 class SchoolSettingsService
 {
     /**
+     * Images kept on the school record: upload field => its column, "remove" flag, folder and wording.
+     *
+     * @var array<string, array{column: string, remove: string, directory: string, label: string}>
+     */
+    private const IMAGES = [
+        'logo' => [
+            'column' => 'logo_path',
+            'remove' => 'remove_logo',
+            'directory' => 'school/logo',
+            'label' => 'school logo',
+        ],
+        'login_background' => [
+            'column' => 'login_background_path',
+            'remove' => 'remove_login_background',
+            'directory' => 'school/login-background',
+            'label' => 'sign-in background image',
+        ],
+    ];
+
+    /**
      * @return array{
      *     grade_settings: array{bands: list<array{label: string, minimum_percentage: int}>},
      *     fee_settings: array{currency_code: string, default_due_days: int},
@@ -91,17 +111,21 @@ class SchoolSettingsService
      */
     public function update(array $data): SchoolSetting
     {
-        $logo = $data['logo'] ?? null;
-        $removeLogo = (bool) ($data['remove_logo'] ?? false);
-        unset($data['logo'], $data['remove_logo']);
+        // Pull the upload and "remove" fields out of the data; they are not columns.
+        $uploads = [];
+        foreach (self::IMAGES as $field => $image) {
+            $file = $data[$field] ?? null;
+            $remove = (bool) ($data[$image['remove']] ?? false);
+            unset($data[$field], $data[$image['remove']]);
 
-        if ($logo !== null && ! $logo instanceof UploadedFile) {
-            throw new RuntimeException('The school logo upload is invalid.');
+            if ($file !== null && ! $file instanceof UploadedFile) {
+                throw new RuntimeException('The '.$image['label'].' upload is invalid.');
+            }
+
+            $uploads[$field] = ['file' => $file, 'remove' => $remove];
         }
 
         $settings = SchoolSetting::query()->where('singleton_key', 'primary')->first();
-        $previousLogoPath = $settings?->logo_path;
-        $newLogoPath = null;
         $defaults = $this->defaults();
 
         foreach (['grade_settings', 'fee_settings', 'notification_settings'] as $settingsKey) {
@@ -110,43 +134,56 @@ class SchoolSettingsService
             }
         }
 
-        if ($logo instanceof UploadedFile) {
-            $storedPath = $logo->store('school/logo', 'public');
-
-            if (! is_string($storedPath)) {
-                throw new RuntimeException('The school logo could not be stored.');
-            }
-
-            $newLogoPath = $storedPath;
-            $data['logo_path'] = $storedPath;
-        } elseif ($removeLogo) {
-            $data['logo_path'] = null;
-        }
+        $previousPaths = [];
+        $newPaths = [];
 
         try {
+            foreach (self::IMAGES as $field => $image) {
+                $previousPaths[$field] = $settings?->{$image['column']};
+
+                if ($uploads[$field]['file'] instanceof UploadedFile) {
+                    $storedPath = $uploads[$field]['file']->store($image['directory'], 'public');
+
+                    if (! is_string($storedPath)) {
+                        throw new RuntimeException('The '.$image['label'].' could not be stored.');
+                    }
+
+                    $newPaths[$field] = $storedPath;
+                    $data[$image['column']] = $storedPath;
+                } elseif ($uploads[$field]['remove']) {
+                    $data[$image['column']] = null;
+                }
+            }
+
             $settings = DB::transaction(fn (): SchoolSetting => SchoolSetting::query()->updateOrCreate(
                 ['singleton_key' => 'primary'],
                 $data,
             ));
         } catch (Throwable $exception) {
-            if ($newLogoPath !== null) {
-                $this->deleteLogo(
-                    $newLogoPath,
-                    'Unable to remove the uploaded school logo after settings could not be saved.',
+            // Nothing was saved, so do not leave the files uploaded during this request behind.
+            foreach ($newPaths as $field => $path) {
+                $this->deleteFile(
+                    $path,
+                    'Unable to remove the uploaded '.self::IMAGES[$field]['label'].' after settings could not be saved.',
                 );
             }
 
             throw $exception;
         }
 
-        if ($previousLogoPath !== null && ($newLogoPath !== null || $removeLogo)) {
-            $this->deleteLogo($previousLogoPath, 'Unable to remove the previous school logo.');
+        // Saved: now remove the files that were replaced or removed.
+        foreach (self::IMAGES as $field => $image) {
+            $replaced = isset($newPaths[$field]) || $uploads[$field]['remove'];
+
+            if ($previousPaths[$field] !== null && $replaced) {
+                $this->deleteFile($previousPaths[$field], 'Unable to remove the previous '.$image['label'].'.');
+            }
         }
 
         return $settings;
     }
 
-    private function deleteLogo(string $path, string $message): void
+    private function deleteFile(string $path, string $message): void
     {
         try {
             if (Storage::disk('public')->exists($path) && ! Storage::disk('public')->delete($path)) {

@@ -41,6 +41,7 @@ const navigation = [
         icon: UsersRound,
         children: [
             { label: 'Staff', href: '/staff', icon: UsersRound, permission: 'staff.view' },
+            { label: 'Internal staff identities', href: '/internal-staff-accounts', icon: UsersRound, permission: 'staff.internal_accounts.view' },
             { label: 'Students', href: '/students', icon: GraduationCap, permission: 'students.view' },
             { label: 'Admissions', href: '/admissions', icon: ClipboardList, permission: 'admissions.view' },
             { label: 'Leave requests', href: '/leave-requests', icon: CalendarDays, permissions: ['leave.view', 'leave.apply', 'portal.leave.apply'], roles: ['Principal', 'Teacher', 'Student', 'Parent', 'Super Admin'] },
@@ -105,7 +106,7 @@ function isNavigationItemActive(item, activePath) {
 }
 
 export default function AppLayout({ children, title, description }) {
-    const { appName, auth, activeAcademicYear, schoolSettings, schoolLogoUrl, recentNotices } = usePage().props;
+    const { appName, auth, activeAcademicYear, schoolSettings, schoolLogoUrl, notificationSummary } = usePage().props;
     const [menuOpen, setMenuOpen] = useState(false);
     const [userMenuOpen, setUserMenuOpen] = useState(false);
     const activePath = usePage().url.split('?')[0];
@@ -297,7 +298,7 @@ export default function AppLayout({ children, title, description }) {
                                 {activeAcademicYear ? activeAcademicYear.name : 'Academic year not configured'}
                             </span>
                         </div>
-                        <NoticeBell notices={recentNotices} />
+                        <NoticeBell notifications={notificationSummary} />
                         <div className="relative">
                             <button
                                 type="button"

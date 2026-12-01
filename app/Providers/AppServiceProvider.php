@@ -16,6 +16,7 @@ use App\Models\ExamSubject;
 use App\Models\Guardian;
 use App\Models\HomeworkAssignment;
 use App\Models\HomeworkSubmission;
+use App\Models\InternalStaffAccount;
 use App\Models\LeaveRequest;
 use App\Models\Promotion;
 use App\Models\SchoolClass;
@@ -69,6 +70,7 @@ class AppServiceProvider extends ServiceProvider
             ExamSubject::class,
             HomeworkAssignment::class,
             HomeworkSubmission::class,
+            InternalStaffAccount::class,
             Guardian::class,
             LeaveRequest::class,
             Permission::class,

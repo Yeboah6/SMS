@@ -15,6 +15,7 @@ class AdmissionWorkflowService
     public function __construct(
         private StudentProfileService $studentProfiles,
         private AuditLogService $auditLogs,
+        private WorkflowNotificationService $notifications,
     ) {}
 
     /**
@@ -50,6 +51,16 @@ class AdmissionWorkflowService
             $admission->update([
                 'application_number' => 'APP-'.str_pad((string) $admission->id, 8, '0', STR_PAD_LEFT),
             ]);
+
+            $recipients = User::permission('admissions.view')
+                ->when($actor, fn ($users) => $users->where('id', '<>', $actor->id))
+                ->get();
+            $this->notifications->notifyUsers(
+                $recipients,
+                'New admission enquiry',
+                'An enquiry was received for '.$admission->child_first_name.' '.$admission->child_last_name.'.',
+                route('admissions.index', [], false),
+            );
 
             return $admission->refresh();
         });

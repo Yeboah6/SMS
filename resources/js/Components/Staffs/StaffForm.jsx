@@ -47,11 +47,17 @@ export default function StaffForm({ member = null, roles, departments, designati
                 <p className="text-sm font-medium text-slate-700">Staff number</p>
                 <p className="mt-2 text-sm text-slate-900">{isEditing ? member.staffNumber : 'Generated automatically (for example ST001)'}</p>
             </div>
+            {!isEditing && (
+                <div className="rounded-xl bg-teal-50 p-4 sm:col-span-2 xl:col-span-3">
+                    <p className="text-sm font-semibold text-teal-950">Internal school email</p>
+                    <p className="mt-1 text-sm text-teal-900">Generated automatically from the staff member's name when saved. The address and password setup instructions are sent to their mobile number; no password is included in the SMS.</p>
+                </div>
+            )}
             <Field label="Full name" error={form.errors.name}>
                 <input value={form.data.name} onChange={set('name')} className={inputClass(form.errors.name)} autoComplete="name" required />
             </Field>
-            <Field label="Email (used to sign in)" error={form.errors.email}>
-                <input type="email" value={form.data.email} onChange={set('email')} className={inputClass(form.errors.email)} autoComplete="off" required />
+            <Field label="Personal email (Optional)" error={form.errors.email}>
+                <input type="email" value={form.data.email} onChange={set('email')} className={inputClass(form.errors.email)} autoComplete="off" />
             </Field>
 
             <Field label="Role" error={form.errors.role}>
@@ -79,12 +85,12 @@ export default function StaffForm({ member = null, roles, departments, designati
                 {canResetPassword
                     ? 'Leave the password blank to keep the current one. The Teacher role allows class and subject assignments.'
                     : isEditing
-                        ? 'Saving will create a sign-in account with an auto-generated password. It is shown once after saving.'
-                        : 'A sign-in account is created with this email and role. A secure password setup link will be emailed so the staff member can choose a password.'}
+                        ? 'If a personal email is provided, it receives the password setup link. Otherwise, setup instructions are sent by SMS.'
+                        : 'The personal email is optional. If provided, it receives the password setup link; otherwise, a secure setup link is sent by SMS.'}
             </p>
 
-            <Field label="Phone" error={form.errors.phone}>
-                <input type="tel" value={form.data.phone} onChange={set('phone')} className={inputClass(form.errors.phone)} autoComplete="tel" />
+            <Field label={isEditing ? 'Mobile number' : 'Mobile number (SMS account details)'} error={form.errors.phone}>
+                <input type="tel" value={form.data.phone} onChange={set('phone')} className={inputClass(form.errors.phone)} autoComplete="tel" required={!isEditing} />
             </Field>
             <Field label="Department" error={form.errors.department_id}>
                 <select value={form.data.department_id} onChange={set('department_id')} className={inputClass(form.errors.department_id)}>

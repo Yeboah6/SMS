@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Models\InternalStaffAccount;
 use App\Support\LinkedProfile;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -32,6 +33,12 @@ class UpdateProfileRequest extends FormRequest
     {
         return [
             function ($validator): void {
+                if (InternalStaffAccount::query()
+                    ->whereRaw('LOWER(internal_email) = ?', [mb_strtolower((string) $this->input('email'))])
+                    ->exists()) {
+                    $validator->errors()->add('email', 'A school internal address cannot be used as a personal email address.');
+                }
+
                 $user = $this->user();
                 $profile = LinkedProfile::for($user);
                 $current = ['name' => $user->name, 'email' => $user->email];

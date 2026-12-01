@@ -4,7 +4,7 @@ import { Children, cloneElement, isValidElement, useId, useState } from 'react';
 import PageAlerts from '../../Components/Exams/PageAlerts';
 
 export default function Login() {
-    const { appName, schoolSettings, schoolLogoUrl } = usePage().props;
+    const { appName, schoolSettings, schoolLogoUrl, loginBackgroundUrl } = usePage().props;
     const schoolName = schoolSettings?.school_name || appName;
     const [showPassword, setShowPassword] = useState(false);
     const form = useForm({
@@ -41,10 +41,12 @@ export default function Login() {
                             </span>
                         </Link>
                         <h1 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">Welcome back</h1>
-                        <p className="mt-2 text-sm leading-6 text-slate-500">Sign in with your school account to continue.</p>
+                        <p className="mt-2 text-sm leading-6 text-slate-500">
+                            Staff should sign in with their generated school email. Other users can use their registered email or student admission number.
+                        </p>
 
                         <form onSubmit={submit} className="mt-8 space-y-5">
-                            <Field label="Email or admission number" error={form.errors.login}>
+                            <Field label="Email, school address, or admission number" error={form.errors.login}>
                                 <input
                                     autoComplete="username"
                                     autoFocus
@@ -54,7 +56,7 @@ export default function Login() {
                                     value={form.data.login}
                                     onChange={(event) => form.setData('login', event.target.value)}
                                     className={inputClass(form.errors.login)}
-                                    placeholder="you@school.edu or ADM0001"
+                                    placeholder="you@example.com or ADM0001"
                                 />
                             </Field>
                             <Field label="Password" error={form.errors.password}>
@@ -112,8 +114,17 @@ export default function Login() {
                     </div>
                 </section>
                 <aside className="relative hidden flex-1 overflow-hidden bg-gradient-to-br from-teal-950 via-teal-900 to-emerald-800 p-12 lg:flex lg:items-end">
-                    <div className="absolute -right-28 -top-24 size-[32rem] rounded-full border border-white/10" />
-                    <div className="absolute -right-12 -top-8 size-[22rem] rounded-full border border-white/10" />
+                    {loginBackgroundUrl ? (
+                        <>
+                            <img src={loginBackgroundUrl} alt="" className="absolute inset-0 size-full object-cover" />
+                            <div className="absolute inset-0 bg-gradient-to-t from-teal-950/85 via-teal-950/40 to-teal-900/20" />
+                        </>
+                    ) : (
+                        <>
+                            <div className="absolute -right-28 -top-24 size-[32rem] rounded-full border border-white/10" />
+                            <div className="absolute -right-12 -top-8 size-[22rem] rounded-full border border-white/10" />
+                        </>
+                    )}
                     <div className="relative max-w-lg pb-4">
                         {schoolLogoUrl && (
                             <img src={schoolLogoUrl} alt="" className="mb-6 size-20 rounded-2xl bg-white object-contain p-2" />

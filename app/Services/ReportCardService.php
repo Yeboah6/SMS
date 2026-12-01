@@ -8,9 +8,12 @@ use App\Models\ClassScore;
 use App\Models\Exam;
 use App\Models\ExamMark;
 use App\Models\ExamSubject;
+use App\Models\HomeworkAssignment;
+use App\Models\HomeworkSubmission;
 use App\Models\Invoice;
 use App\Models\ReportCardDetail;
 use App\Models\SchoolSetting;
+use App\Models\Term;
 use App\Models\User;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -20,6 +23,7 @@ use Illuminate\Validation\ValidationException;
 class ReportCardService
 {
     public const CLASS_WEIGHT = 50;
+
     public const EXAM_WEIGHT = 50;
 
     /** Columns on report_card_details that the page can edit. */
@@ -44,6 +48,7 @@ class ReportCardService
             'academicYear' => $exam->academicYear->name,
             'reportDate' => now()->toDateString(),
             'school' => $this->branding(),
+            'status' => $exam->status,
         ];
     }
 
@@ -86,12 +91,12 @@ class ReportCardService
 
     /**
      * One report card per student enrolled in the exam's class.
-     * Exam score  = this exam's mark scaled to 70.
-     * Class score = average % across the OTHER published exams of the same class and term, scaled to 30.
+     * Exam score  = this exam's mark scaled to 50.
+     * Class score = average graded homework and classwork percentage for the same subject and period, scaled to 50.
      */
     public function forExam(Exam $exam, ?int $onlyStudentId = null): Collection
     {
-        $exam->loadMissing(['term', 'subjects.subject:id,name']);
+        $exam->loadMissing(['term', 'academicYear:id,start_date,end_date', 'subjects.subject:id,name']);
 
         $roster = $this->exams->classRoster($exam->academic_year_id, $exam->class_id, $exam->end_date)
             ->load('student:id,first_name,middle_name,last_name,admission_number')
@@ -111,7 +116,7 @@ class ReportCardService
             ->groupBy('exam_subject_id')
             ->map(fn ($g) => $g->keyBy('student_id'));
 
-        $classPct = $this->classAssessmentPercentages($exam, $studentIds);
+        $classPct = $this->classAssessmentPercentages($exam, $roster);
 
         // Saved (manual) class scores override the auto-calculated ones: [student_id][subject_id] => score
         $saved = ClassScore::query()
@@ -147,9 +152,11 @@ class ReportCardService
             ->groupBy('student_id')
             ->pluck('owing', 'student_id');
 
+        $nextTerm = $this->nextTerm($exam);
+
         return $roster
             ->when($onlyStudentId, fn ($c) => $c->where('student_id', $onlyStudentId))
-            ->map(function ($enrolment) use ($exam, $marks, $classPct, $saved, $totals, $overall, $attendance, $arrears, $reportDetails) {
+            ->map(function ($enrolment) use ($exam, $marks, $classPct, $saved, $totals, $overall, $attendance, $arrears, $reportDetails, $nextTerm) {
                 $s = $enrolment->student;
                 $rows = $exam->subjects->map(function (ExamSubject $es) use ($s, $marks, $classPct, $saved, $totals) {
                     $mark = $marks->get($es->id)?->get($s->id);
@@ -182,38 +189,59 @@ class ReportCardService
                     'grandTotal' => round($rows->sum('total'), 1),
                     'overallPosition' => isset($overall[$s->id]) ? $this->ordinal($this->rank($overall, $s->id)) : null,
                     'classSize' => count($overall),
-                    'details' => $this->details($exam, $reportDetails->get($s->id), $att, (float) ($arrears[$s->id] ?? 0)),
+                    'details' => $this->details($exam, $reportDetails->get($s->id), $att, (float) ($arrears[$s->id] ?? 0), $nextTerm),
                 ];
             })->values();
     }
 
-    /** @return array<int, array<int, float>> [subject_id][student_id] => average percentage (0-100) */
-    private function classAssessmentPercentages(Exam $exam, Collection $studentIds): array
+    /**
+     * Average each student's graded homework and classwork percentage for each subject,
+     * scoped to the report-card period.
+     *
+     * @return array<int, array<int, float>> [subject_id][student_id] => average percentage (0-100)
+     */
+    private function classAssessmentPercentages(Exam $exam, Collection $roster): array
     {
-        $sources = ExamSubject::query()
-            ->whereHas('exam', fn ($q) => $q
-                ->where('class_id', $exam->class_id)
-                ->where('academic_year_id', $exam->academic_year_id)
-                ->where('status', 'published')
-                ->where('id', '!=', $exam->id)
-                ->when($exam->term_id, fn ($q) => $q->where('term_id', $exam->term_id), fn ($q) => $q->whereNull('term_id')))
-            ->get()
+        $period = $exam->term_id ? $exam->term : $exam->academicYear;
+        if (! $period?->start_date || ! $period?->end_date) {
+            $period = $exam->term_id
+                ? $exam->term()->firstOrFail()
+                : $exam->academicYear()->firstOrFail();
+        }
+
+        $periodStart = $period->start_date->toDateString();
+        $periodEnd = $period->end_date->toDateString();
+        $studentSections = $roster->pluck('section_id', 'student_id')->all();
+        $subjectIds = $exam->subjects->pluck('subject_id')->unique();
+        $assignments = HomeworkAssignment::query()
+            ->where('academic_year_id', $exam->academic_year_id)
+            ->whereIn('type', HomeworkAssignment::TYPES)
+            ->whereIn('subject_id', $subjectIds)
+            ->whereBetween('assigned_date', [$periodStart, $periodEnd])
+            ->whereHas('section', fn ($sections) => $sections->where('class_id', $exam->class_id))
+            ->get(['id', 'section_id', 'subject_id', 'max_points'])
             ->keyBy('id');
 
-        if ($sources->isEmpty()) {
+        if ($assignments->isEmpty()) {
             return [];
         }
 
         $acc = [];
-        ExamMark::query()
-            ->whereIn('exam_subject_id', $sources->keys())
-            ->whereIn('student_id', $studentIds)
-            ->whereNotNull('marks_obtained')
+        HomeworkSubmission::query()
+            ->whereIn('homework_assignment_id', $assignments->keys())
+            ->whereIn('student_id', array_keys($studentSections))
+            ->whereNotNull('score')
+            ->whereNotNull('graded_at')
             ->get()
-            ->each(function ($m) use ($sources, &$acc) {
-                $es = $sources[$m->exam_subject_id];
-                if ((float) $es->max_marks > 0) {
-                    $acc[$es->subject_id][$m->student_id][] = (float) $m->marks_obtained / (float) $es->max_marks * 100;
+            ->each(function (HomeworkSubmission $submission) use ($assignments, $studentSections, &$acc): void {
+                $assignment = $assignments->get($submission->homework_assignment_id);
+                if (
+                    $assignment
+                    && (int) ($studentSections[$submission->student_id] ?? 0) === (int) $assignment->section_id
+                    && (float) $assignment->max_points > 0
+                ) {
+                    $acc[$assignment->subject_id][$submission->student_id][] =
+                        (float) $submission->score / (float) $assignment->max_points * 100;
                 }
             });
 
@@ -241,14 +269,14 @@ class ReportCardService
      * Saved values win; otherwise fall back to what the system can work out
      * (term end date, attendance counts, unpaid invoice balance).
      */
-    private function details(Exam $exam, ?ReportCardDetail $saved, $att, float $owing): array
+    private function details(Exam $exam, ?ReportCardDetail $saved, $att, float $owing, ?Term $nextTerm = null): array
     {
         $auto = max(0, round($owing, 2));
 
         return [
             'closing' => $saved?->closing_date?->toDateString() ?? $exam->term?->end_date?->toDateString(),
-            'nextBegins' => $saved?->next_term_begins?->toDateString(),
-            'nextEnds' => $saved?->next_term_ends?->toDateString(),
+            'nextBegins' => $saved?->next_term_begins?->toDateString() ?? $nextTerm?->start_date?->toDateString(),
+            'nextEnds' => $saved?->next_term_ends?->toDateString() ?? $nextTerm?->end_date?->toDateString(),
             'attendance' => $saved?->attendance ?? ($att ? (int) $att->attended : null),
             'outOf' => $saved?->attendance_out_of ?? ($att ? (int) $att->total : null),
             'conduct' => $saved?->conduct,
@@ -273,7 +301,7 @@ class ReportCardService
     }
 
     /**
-     * Save manual class scores (out of 30). A null score deletes the saved value so the
+     * Save manual class scores (out of 50). A null score deletes the saved value so the
      * auto-calculated one applies again.
      *
      * @param  list<array{student_id: int, subject_id: int, score: float|int|string|null}>  $scores
@@ -363,6 +391,19 @@ class ReportCardService
                 $detail->save();
             }
         });
+    }
+
+    /** The term that follows the exam's term, taken from the academic calendar. */
+    private function nextTerm(Exam $exam): ?Term
+    {
+        if (! $exam->term?->end_date) {
+            return null;
+        }
+
+        return Term::query()
+            ->where('start_date', '>', $exam->term->end_date->toDateString())
+            ->orderBy('start_date')
+            ->first();
     }
 
     /** Ties share a position. */

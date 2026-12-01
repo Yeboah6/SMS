@@ -19,7 +19,10 @@ use Illuminate\Validation\ValidationException;
 
 class PromotionService
 {
-    public function __construct(private StudentActivityService $activities) {}
+    public function __construct(
+        private StudentActivityService $activities,
+        private WorkflowNotificationService $notifications,
+    ) {}
 
     public function reversalBlockReason(Promotion $promotion): ?string
     {
@@ -287,6 +290,12 @@ class PromotionService
                         'outcome' => $outcome,
                         'target_academic_year_id' => $targetYear->id,
                     ],
+                );
+                $this->notifications->notifyStudents(
+                    [$student],
+                    'Academic outcome recorded',
+                    "Your academic outcome for {$sourceYear->name} is {$outcome}.",
+                    route('dashboard', [], false),
                 );
             }
         });

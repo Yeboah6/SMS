@@ -228,6 +228,38 @@ class AcademicStructureService
         });
     }
 
+    /** Removes a section teacher plus their subject assignments in that section. Returns how many subject assignments were removed. */
+    public function unassignTeacherFromSection(TeacherClassAssignment $assignment): int
+    {
+        return DB::transaction(function () use ($assignment): int {
+            $assignment = TeacherClassAssignment::query()->lockForUpdate()->findOrFail($assignment->getKey());
+            $section = Section::query()->with('academicYear')->lockForUpdate()->findOrFail($assignment->section_id);
+            $this->ensureYearEditable($section->academicYear);
+
+            // A subject assignment is only valid while the teacher also holds the section.
+            $removed = TeacherSubjectAssignment::query()
+                ->forAcademicYear($section->academic_year_id)
+                ->where('staff_id', $assignment->staff_id)
+                ->where('section_id', $section->id)
+                ->delete();
+
+            $assignment->delete();
+
+            return $removed;
+        });
+    }
+
+    public function unassignTeacherFromSubject(TeacherSubjectAssignment $assignment): void
+    {
+        DB::transaction(function () use ($assignment): void {
+            $assignment = TeacherSubjectAssignment::query()->lockForUpdate()->findOrFail($assignment->getKey());
+            $section = Section::query()->with('academicYear')->lockForUpdate()->findOrFail($assignment->section_id);
+            $this->ensureYearEditable($section->academicYear);
+
+            $assignment->delete();
+        });
+    }
+
     private function ensureYearEditable(AcademicYear $academicYear): void
     {
         if ($academicYear->status === AcademicYearStatus::Locked) {

@@ -12,6 +12,8 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Spatie\Permission\Traits\HasRoles;
 
 #[Fillable(['name', 'email', 'password'])]
@@ -24,6 +26,24 @@ class User extends Authenticatable
     protected $attributes = [
         'must_change_password' => false,
     ];
+
+    protected static function booted(): void
+    {
+        static::saving(function (User $user): void {
+            if (
+                $user->isDirty('email')
+                && filled($user->email)
+                && InternalStaffAccount::query()
+                    ->whereRaw('LOWER(internal_email) = ?', [Str::lower($user->email)])
+                    ->when($user->exists, fn ($query) => $query->where('user_id', '<>', $user->id))
+                    ->exists()
+            ) {
+                throw ValidationException::withMessages([
+                    'email' => 'A school internal address cannot be used as a personal email address.',
+                ]);
+            }
+        });
+    }
 
     /**
      * Get the attributes that should be cast.
@@ -48,6 +68,20 @@ class User extends Authenticatable
     public function staff(): HasOne
     {
         return $this->hasOne(Staff::class);
+    }
+
+    public function internalStaffAccount(): HasOne
+    {
+        return $this->hasOne(InternalStaffAccount::class);
+    }
+
+    public function sendPasswordResetNotification(#[\SensitiveParameter] $token): void
+    {
+        if ($this->staff()->exists() || $this->internalStaffAccount()->exists()) {
+            return;
+        }
+
+        parent::sendPasswordResetNotification($token);
     }
 
     public function guardians(): HasMany
@@ -93,5 +127,17 @@ class User extends Authenticatable
             ->unique()
             ->values()
             ->all();
+    }
+
+    /**
+     * Resolve only the staff member's own active mobile number for account recovery messages.
+     *
+     * @return list<string>
+     */
+    public function routeNotificationForStaffSms(): array
+    {
+        $phone = $this->staff()->where('status', 'active')->value('phone');
+
+        return filled($phone) ? [trim($phone)] : [];
     }
 }

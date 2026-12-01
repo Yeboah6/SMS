@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Actions\Fortify\ResetUserPassword;
 use App\Models\User;
+use App\Services\InternalStaffAccounts\InternalStaffAccountLoginService;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -21,19 +22,34 @@ class FortifyServiceProvider extends ServiceProvider
         //
     }
 
-    public function boot(): void
+    public function boot(InternalStaffAccountLoginService $internalLogin): void
     {
         Fortify::resetUserPasswordsUsing(ResetUserPassword::class);
-        Fortify::authenticateUsing(function (Request $request): ?User {
+        Fortify::authenticateUsing(function (Request $request) use ($internalLogin): ?User {
             $login = $request->input(Fortify::username());
+            $password = $request->input('password');
+            $internalUser = $internalLogin->authenticate((string) $login, (string) $password);
+
+            if ($internalUser !== null) {
+                return $internalUser;
+            }
+
+            if ($internalLogin->isInternalAddress((string) $login)) {
+                return null;
+            }
+
             $user = User::query()
-                ->where('email', $login)
-                ->orWhereHas('student', function (Builder $query) use ($login): void {
-                    $query->whereRaw('LOWER(admission_number) = ?', [Str::lower($login)]);
+                ->where(function (Builder $query) use ($login): void {
+                    $query->where(function (Builder $query) use ($login): void {
+                        $query->where('email', $login)
+                            ->whereDoesntHave('internalStaffAccount');
+                    })->orWhereHas('student', function (Builder $query) use ($login): void {
+                        $query->whereRaw('LOWER(admission_number) = ?', [Str::lower($login)]);
+                    });
                 })
                 ->first();
 
-            return $user !== null && Hash::check($request->input('password'), $user->password)
+            return $user !== null && Hash::check((string) $password, $user->password)
                 ? $user
                 : null;
         });

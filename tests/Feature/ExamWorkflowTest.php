@@ -8,6 +8,8 @@ use App\Models\Enrolment;
 use App\Models\Exam;
 use App\Models\ExamMark;
 use App\Models\Guardian;
+use App\Models\HomeworkAssignment;
+use App\Models\HomeworkSubmission;
 use App\Models\InventoryItem;
 use App\Models\SchoolClass;
 use App\Models\SchoolSetting;
@@ -414,6 +416,7 @@ test('principals can publish complete results and students can view only their o
         'student_id' => $otherStudent->id,
         'event_type' => 'exam.result_published',
     ]);
+    expect($studentUser->notifications()->where('data->title', 'Examination results published')->count())->toBe(1);
 
     SchoolSetting::query()->create([
         'singleton_key' => 'primary',
@@ -744,6 +747,75 @@ test('teachers see report cards for assigned sections and can edit class scores 
             ->where('cards.0.rows.0.canEditClassScore', true)
             ->where('cards.0.rows.1.canEditClassScore', false)
             ->where('can.saveClassScores', true));
+});
+
+test('report card class scores use graded homework and classwork for the student and report-card term', function () {
+    [$principal, , , $year, , $sectionA, $sectionB, $math, $science, $studentA, $studentB, $exam] = createPublishedReportCardScenario();
+    $term = Term::query()->create([
+        'academic_year_id' => $year->id,
+        'name' => 'Assessment Term',
+        'start_date' => today()->subDays(10)->toDateString(),
+        'end_date' => today()->addDays(10)->toDateString(),
+    ]);
+    $exam->update(['term_id' => $term->id]);
+
+    $createSubmission = function (
+        Section $section,
+        Subject $subject,
+        string $type,
+        string $assignedDate,
+        float $maxPoints,
+        ?float $score,
+        bool $graded = true,
+    ) use ($year, $principal, $studentA): void {
+        $assignment = HomeworkAssignment::query()->create([
+            'academic_year_id' => $year->id,
+            'type' => $type,
+            'section_id' => $section->id,
+            'subject_id' => $subject->id,
+            'assigned_by' => $principal->id,
+            'title' => 'Report card assessment',
+            'instructions' => 'Complete the assessment.',
+            'assigned_date' => $assignedDate,
+            'due_date' => $assignedDate,
+            'max_points' => $maxPoints,
+        ]);
+
+        HomeworkSubmission::query()->create([
+            'homework_assignment_id' => $assignment->id,
+            'student_id' => $studentA->id,
+            'submitted_by' => $studentA->user_id,
+            'content' => 'Assessment submission',
+            'submitted_at' => now(),
+            'score' => $score,
+            'graded_by' => $graded ? $principal->id : null,
+            'graded_at' => $graded ? now() : null,
+        ]);
+    };
+
+    $inTerm = today()->toDateString();
+    $outsideTerm = today()->subDays(11)->toDateString();
+    $createSubmission($sectionA, $math, 'homework', $inTerm, 20, 15);
+    $createSubmission($sectionA, $math, 'classwork', $inTerm, 10, 8);
+    $createSubmission($sectionA, $math, 'homework', $inTerm, 10, 5, false);
+    $createSubmission($sectionA, $math, 'homework', $outsideTerm, 10, 0);
+    $createSubmission($sectionB, $math, 'homework', $inTerm, 10, 0);
+    $createSubmission($sectionA, $science, 'homework', $inTerm, 10, 4);
+
+    $this->actingAs($principal)
+        ->get(route('exams.report-cards.show', [$exam, $studentA->id]))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('Exams/ReportCards')
+            ->where('cards.0.rows.0.classScore', 38.8)
+            ->where('cards.0.rows.1.classScore', 20));
+
+    $this->actingAs($principal)
+        ->get(route('exams.report-cards.show', [$exam, $studentB->id]))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('Exams/ReportCards')
+            ->where('cards.0.rows.0.classScore', null));
 });
 
 test('teachers cannot view report cards for students outside their assigned sections', function () {

@@ -38,6 +38,9 @@ const DETAIL_COLUMNS = {
 };
 
 export default function ReportCards({ exam, cards, single, can }) {
+    const published = exam.status === 'published';
+    // Class scores and remarks are locked once results are published (until the exam is reopened).
+    const canEdit = !!can?.saveClassScores && !published;
     const [query, setQuery] = useState('');
     const [saving, setSaving] = useState(false);
     // Unsaved class-score edits keyed by "studentId:subjectId" (raw input strings).
@@ -53,7 +56,7 @@ export default function ReportCards({ exam, cards, single, can }) {
                 if (row.examScore == null) return { ...row, total: null };
                 const key = `${card.student.id}:${row.subjectId}`;
                 const raw = overrides[key];
-                const classScore = raw !== undefined ? (raw === '' ? null : Math.min(Math.max(parseFloat(raw) || 0, 0), 30)) : row.classScore;
+                const classScore = raw !== undefined ? (raw === '' ? null : Math.min(Math.max(parseFloat(raw) || 0, 0), 50)) : row.classScore;
                 return { ...row, classScore, classInput: raw, total: round1((classScore || 0) + row.examScore) };
             }),
         }));
@@ -143,11 +146,11 @@ export default function ReportCards({ exam, cards, single, can }) {
                             value={query}
                             onChange={(e) => setQuery(e.target.value)}
                             placeholder="Search by name or admission no."
-                            className="w-64 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:ring-teal-600"
+                            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:ring-teal-600 sm:w-64"
                         />
                     )}
                     {single && <Link href={`/exams/${exam.id}/report-cards`} className="text-sm font-semibold text-teal-800 hover:text-teal-950">All students</Link>}
-                    {can?.saveClassScores && (
+                    {canEdit && (
                         <button type="button" onClick={save} disabled={dirty === 0 || saving} className="rounded-lg border border-teal-700 px-3 py-2 text-sm font-semibold text-teal-800 hover:bg-teal-50 disabled:opacity-50">
                             {saving ? 'Saving…' : dirty ? `Save changes (${dirty})` : 'Save changes'}
                         </button>
@@ -158,7 +161,18 @@ export default function ReportCards({ exam, cards, single, can }) {
                 </div>
             </div>
 
-            {!single && <p className="mb-4 text-xs text-slate-500">Showing {visible.length} of {computed.length} students. Edit class scores and the fields on each card, then press Save. Clearing a saved attendance, arrears, closing date or class score brings back the automatic value. {can?.teacherScoped && 'Class scores are editable only for subjects assigned to you in your sections.'}</p>}
+            {!single && <p className="mb-4 text-xs text-slate-500">Showing {visible.length} of {computed.length} students. {canEdit && 'Edit class scores and the fields on each card, then press Save. Clearing a saved attendance, arrears, closing date or class score brings back the automatic value. '}{canEdit && can?.teacherScoped && 'Class scores are editable only for subjects assigned to you in your sections.'}</p>}
+
+            {!published && (
+                <p className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                    Draft preview: results are not published yet. Totals and positions are provisional and only staff can see these report cards.
+                </p>
+            )}
+            {published && can?.saveClassScores && (
+                <p className="mb-4 rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600">
+                    Results are published, so class scores and remarks are locked. Reopen the examination to change them.
+                </p>
+            )}
 
             <div className="rc-print space-y-8">
                 {visible.length === 0 && <p className="text-sm text-slate-500">{computed.length === 0 ? 'No students found in this class.' : 'No students match your search.'}</p>}
@@ -170,7 +184,8 @@ export default function ReportCards({ exam, cards, single, can }) {
                         values={{ ...card.details, ...edits[card.student.id] }}
                         onClassScore={setClassScore}
                         onDetail={setDetail}
-                        canEdit={!!can?.saveClassScores}
+                        canEdit={canEdit}
+                        published={published}
                     />
                 ))}
             </div>
@@ -178,14 +193,19 @@ export default function ReportCards({ exam, cards, single, can }) {
     );
 }
 
-function Card({ card, exam, values, onClassScore, onDetail, canEdit }) {
+function Card({ card, exam, values, onClassScore, onDetail, canEdit, published }) {
     const id = card.student.id;
     const f = (name) => values[name] ?? '';
     const set = (name) => (e) => onDetail(id, name, e.target.value);
     const due = (parseFloat(values.arrears) || 0) + (parseFloat(values.nextFee) || 0);
 
     return (
-        <section className="rc-sheet mx-auto max-w-3xl border-2 border-slate-800 bg-white p-4 text-sm text-slate-900 shadow-sm">
+        <section className="rc-sheet relative mx-auto max-w-3xl overflow-hidden border-2 border-slate-800 bg-white p-4 text-sm text-slate-900 shadow-sm">
+            {!published && (
+                <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+                    <span className="-rotate-30 select-none text-4xl font-black uppercase tracking-widest text-slate-400/15 blur-sm sm:text-7xl sm:text-slate-400/25 sm:blur-none md:text-8xl print:text-8xl print:text-slate-400/25 print:blur-none">Provisional</span>
+                </div>
+            )}
             <div className="mb-3 flex items-center justify-center gap-3 text-center">
                 {exam.school?.logoUrl && <img src={exam.school.logoUrl} alt="" className="h-14 w-14 object-contain" />}
                 <div>
@@ -207,7 +227,55 @@ function Card({ card, exam, values, onClassScore, onDetail, canEdit }) {
                 <Line><Field label="Attendance obtained" value={f('attendance')} onChange={set('attendance')} type="number" readOnly={!canEdit} /><Field label="Out of" value={f('outOf')} onChange={set('outOf')} type="number" readOnly={!canEdit} /></Line>
             </div>
 
-            <div className="rc-table-wrap max-w-full overflow-x-auto">
+            {/* Phones: one block per subject instead of a wide table. Hidden when printing. */}
+            <ul className="divide-y divide-slate-300 rounded-lg border border-slate-300 md:hidden print:hidden">
+                {card.rows.map((r) => (
+                    <li key={r.subjectId} className="space-y-2 p-3">
+                        <div className="flex items-start justify-between gap-3">
+                            <p className="min-w-0 break-words font-semibold">{r.subject}</p>
+                            {r.remark && <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{r.remark}</span>}
+                        </div>
+                        {r.examScore == null ? (
+                            <p className="text-xs text-slate-500">No marks entered yet.</p>
+                        ) : (
+                            <dl className="grid grid-cols-2 gap-3 text-sm">
+                                <div>
+                                    <dt className="text-xs font-medium text-slate-500">Class score (50%)</dt>
+                                    <dd className="mt-1">
+                                        <input
+                                            type="number" min="0" max="50" step="0.1" inputMode="decimal"
+                                            value={r.classInput !== undefined ? r.classInput : (r.classScore ?? '')}
+                                            onChange={(e) => onClassScore(id, r.subjectId, e.target.value)}
+                                            disabled={!canEdit || !r.canEditClassScore}
+                                            title={r.classSaved ? 'Saved class score' : 'Auto-calculated from graded homework and classwork'}
+                                            aria-label={`${r.subject} class score`}
+                                            className="w-24 rounded border border-slate-300 bg-slate-50 px-2 py-1.5 text-sm focus:border-teal-600 focus:ring-teal-600 disabled:opacity-70"
+                                        />
+                                    </dd>
+                                </div>
+                                <div>
+                                    <dt className="text-xs font-medium text-slate-500">Exams score (50%)</dt>
+                                    <dd className="mt-1 py-1.5">{r.examScore}</dd>
+                                </div>
+                                <div>
+                                    <dt className="text-xs font-medium text-slate-500">Total score</dt>
+                                    <dd className="mt-0.5 font-semibold">{r.total ?? ''}</dd>
+                                </div>
+                                <div>
+                                    <dt className="text-xs font-medium text-slate-500">Position</dt>
+                                    <dd className="mt-0.5">{r.position ?? ''}</dd>
+                                </div>
+                            </dl>
+                        )}
+                    </li>
+                ))}
+                <li className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 p-3 font-bold">
+                    <span>TOTAL</span>
+                    <span>{card.grandTotal}{card.overallPosition ? ` · ${card.overallPosition} of ${card.classSize}` : ''}</span>
+                </li>
+            </ul>
+
+            <div className="rc-table-wrap hidden max-w-full overflow-x-auto md:block print:block">
                 <table className="w-full min-w-[42rem] border-collapse text-left">
                     <thead>
                         <tr className="border-b-2 border-slate-800 text-center text-xs font-bold uppercase">
@@ -226,11 +294,11 @@ function Card({ card, exam, values, onClassScore, onDetail, canEdit }) {
                                 <td className="border-r border-slate-800 p-1">
                                     {r.examScore != null && (
                                         <input
-                                            type="number" min="0" max="30" step="0.1"
+                                            type="number" min="0" max="50" step="0.1"
                                             value={r.classInput !== undefined ? r.classInput : (r.classScore ?? '')}
                                             onChange={(e) => onClassScore(id, r.subjectId, e.target.value)}
                                             disabled={!canEdit || !r.canEditClassScore}
-                                            title={r.classSaved ? 'Saved class score' : 'Auto-calculated'}
+                                            title={r.classSaved ? 'Saved class score' : 'Auto-calculated from graded homework and classwork'}
                                             aria-label={`${r.subject} class score`}
                                             className="rc-input w-16 rounded border border-slate-300 bg-slate-50 px-1 py-0.5 text-center text-sm focus:border-teal-600 focus:ring-teal-600 print:border-0"
                                         />
@@ -275,8 +343,8 @@ function Line({ children }) {
 
 function Field({ label, value, onChange, readOnly, type = 'text', block }) {
     return (
-        <label className={`flex items-baseline gap-2 ${block ? 'w-full' : 'flex-1'}`}>
-            <span className="whitespace-nowrap font-medium">{label}:</span>
+        <label className={`flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2 ${block ? 'w-full' : 'w-full sm:w-auto sm:min-w-[11rem] sm:flex-1'}`}>
+            <span className="font-medium sm:whitespace-nowrap">{label}:</span>
             <input
                 type={type}
                 value={value}
@@ -284,7 +352,7 @@ function Field({ label, value, onChange, readOnly, type = 'text', block }) {
                 readOnly={readOnly}
                 step={type === 'number' ? 'any' : undefined}
                 min={type === 'number' ? 0 : undefined}
-                className="rc-input min-w-0 flex-1 border-0 border-b border-dotted border-slate-500 bg-slate-50 px-1 py-0.5 text-sm focus:ring-0 print:[appearance:textfield]"
+                className="rc-input w-full min-w-0 border-0 border-b border-dotted border-slate-500 bg-slate-50 px-1 py-1.5 text-base focus:ring-0 sm:flex-1 sm:py-0.5 sm:text-sm print:[appearance:textfield]"
             />
         </label>
     );

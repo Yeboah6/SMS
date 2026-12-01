@@ -48,6 +48,8 @@ function leaveRequestPayload(): array
 
 test('staff can submit a leave request that is saved as pending for their own profile', function () {
     [$teacher, $staff] = createLeaveApplicant();
+    $principal = User::factory()->create();
+    $principal->assignRole('Principal');
 
     $this->actingAs($teacher)->post(route('leave-requests.store'), leaveRequestPayload())
         ->assertRedirect()
@@ -61,6 +63,7 @@ test('staff can submit a leave request that is saved as pending for their own pr
         'end_date' => today()->addDays(6)->startOfDay()->toDateTimeString(),
         'status' => 'pending',
     ]);
+    expect($principal->notifications()->where('data->title', 'Leave request submitted')->count())->toBe(1);
 });
 
 test('staff cannot forge leave ownership or approval fields when submitting', function () {

@@ -48,6 +48,9 @@ export default function ForgotPassword() {
                             Send reset link
                         </button>
                     </form>
+                    <p className="mt-5 text-sm text-slate-600">
+                        Staff members should contact a school administrator to reset their password to the school default.
+                    </p>
                 </section>
             </main>
         </>

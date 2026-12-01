@@ -22,7 +22,10 @@ use Illuminate\Validation\ValidationException;
 
 class ExamService
 {
-    public function __construct(private StudentActivityService $activities) {}
+    public function __construct(
+        private StudentActivityService $activities,
+        private WorkflowNotificationService $notifications,
+    ) {}
 
     /**
      * @param  array{academic_year_id: int, term_id?: ?int, class_id: int, name: string, exam_type: string, start_date: string, end_date: string, subjects: list<array{subject_id: int, exam_date: string, max_marks: int|float, pass_marks: int|float}>}  $data
@@ -304,6 +307,12 @@ class ExamService
                     );
                 }
             }
+            $this->notifications->notifyStudents(
+                $subjects->flatMap(fn ($subject) => $subject->marks->pluck('student')),
+                'Examination results published',
+                'Results for '.$exam->name.' are now available.',
+                route('results.index', [], false),
+            );
 
             return $exam->refresh();
         });
@@ -398,18 +407,18 @@ class ExamService
         if (! $actor->can('exams.update')) {
             throw new AuthorizationException('You are not allowed to edit examinations.');
         }
-    
+
         return DB::transaction(function () use ($exam, $data): Exam {
             $exam = Exam::query()->lockForUpdate()->findOrFail($exam->id);
             $year = AcademicYear::query()->lockForUpdate()->findOrFail($exam->academic_year_id);
             $this->ensureYearEditable($year);
-    
+
             if ($exam->status !== 'draft') {
                 throw ValidationException::withMessages([
                     'exam' => 'Only draft examinations can be edited. Reopen it first.',
                 ]);
             }
-    
+
             $startDate = Carbon::parse($data['start_date']);
             $endDate = Carbon::parse($data['end_date']);
             if ($startDate->lt($year->start_date) || $endDate->gt($year->end_date)) {
@@ -417,7 +426,7 @@ class ExamService
                     'start_date' => 'Exam dates must be within the selected academic year.',
                 ]);
             }
-    
+
             if (! empty($data['term_id'])) {
                 $term = $year->terms()->find($data['term_id']);
                 if (! $term || $startDate->lt($term->start_date) || $endDate->gt($term->end_date)) {
@@ -426,7 +435,7 @@ class ExamService
                     ]);
                 }
             }
-    
+
             $incoming = collect($data['subjects'])->keyBy(fn (array $row): int => (int) $row['subject_id']);
             $classSubjectIds = ClassSubject::query()
                 ->where('academic_year_id', $year->id)
@@ -434,13 +443,13 @@ class ExamService
                 ->whereIn('subject_id', $incoming->keys())
                 ->pluck('subject_id')
                 ->map(fn ($id): int => (int) $id);
-    
+
             if ($classSubjectIds->count() !== $incoming->count()) {
                 throw ValidationException::withMessages([
                     'subjects' => 'Choose only subjects assigned to the selected class.',
                 ]);
             }
-    
+
             $exam->update([
                 'term_id' => $data['term_id'] ?? null,
                 'name' => $data['name'],
@@ -448,10 +457,10 @@ class ExamService
                 'start_date' => $startDate,
                 'end_date' => $endDate,
             ]);
-    
+
             foreach ($exam->subjects()->with('subject:id,name')->withCount('marks')->get() as $examSubject) {
                 $row = $incoming->get((int) $examSubject->subject_id);
-    
+
                 if ($row === null) {
                     if ($examSubject->marks_count > 0) {
                         throw ValidationException::withMessages([
@@ -459,10 +468,10 @@ class ExamService
                         ]);
                     }
                     $examSubject->delete();
-    
+
                     continue;
                 }
-    
+
                 if ($examSubject->marks_count > 0) {
                     // The roster depends on the exam date, so it is frozen once marks exist.
                     if ($examSubject->exam_date->toDateString() !== Carbon::parse($row['exam_date'])->toDateString()) {
@@ -477,7 +486,7 @@ class ExamService
                     }
                 }
             }
-    
+
             foreach ($incoming as $subjectId => $row) {
                 ExamSubject::query()->updateOrCreate(
                     ['exam_id' => $exam->id, 'subject_id' => $subjectId],
@@ -488,23 +497,23 @@ class ExamService
                     ],
                 );
             }
-    
+
             return $exam->load('subjects.subject');
         });
     }
-    
+
     /** Deletes a draft examination that has no recorded marks. */
     public function delete(Exam $exam, User $actor): void
     {
         if (! $actor->can('exams.delete')) {
             throw new AuthorizationException('You are not allowed to delete examinations.');
         }
-    
+
         DB::transaction(function () use ($exam): void {
             $exam = Exam::query()->lockForUpdate()->findOrFail($exam->id);
             $year = AcademicYear::query()->lockForUpdate()->findOrFail($exam->academic_year_id);
             $this->ensureYearEditable($year);
-    
+
             if ($exam->status !== 'draft') {
                 throw ValidationException::withMessages([
                     'exam' => 'Only draft examinations can be deleted.',
@@ -515,7 +524,7 @@ class ExamService
                     'exam' => 'This examination has recorded marks and cannot be deleted.',
                 ]);
             }
-    
+
             $exam->subjects()->delete();
             $exam->delete();
         });

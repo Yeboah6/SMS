@@ -129,6 +129,8 @@ class ExamController extends Controller
             'subjects' => fn ($query) => $query->with('subject:id,name')->withCount('marks')->orderBy('exam_date')->orderBy('id'),
         ]);
 
+        $anyMarks = $exam->subjects->sum('marks_count') > 0;
+
         if ($isTeacher) {
             $assignedSubjectIds = TeacherSubjectAssignment::query()
                 ->where('academic_year_id', $exam->academic_year_id)
@@ -179,6 +181,8 @@ class ExamController extends Controller
                 'publish' => $user->can('marks.publish') && $draft && $unlocked,
                 'reopen' => $user->can('marks.reopen') && $exam->status === 'published' && $unlocked,
                 'viewMarks' => $user->can('marks.view') || $user->can('marks.enter') || $user->can('marks.update'),
+                // 'viewReportCards' => ($user->can('marks.view') || $user->can('marks.enter') || $user->can('marks.update')) && ($exam->status === 'published' || $hasMarks),
+                'viewReportCards' => $user->can('marks.view') && ($exam->status === 'published' || $anyMarks),
             ],
         ]);
     }

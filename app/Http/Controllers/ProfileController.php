@@ -22,6 +22,7 @@ class ProfileController extends Controller
             'account' => [
                 'name' => $user->name,
                 'email' => $user->email,
+                'internalEmail' => $user->internalStaffAccount?->internal_email,
                 'roles' => $user->roles()->orderBy('name')->pluck('name'),
                 'createdAt' => $user->created_at?->toDateString(),
                 'emailVerifiedAt' => $user->email_verified_at?->toDateTimeString(),
@@ -42,6 +43,7 @@ class ProfileController extends Controller
     {
         // The model's "hashed" cast hashes it.
         $request->user()->update(['password' => $request->validated('password')]);
+        $request->user()->internalStaffAccount?->forceFill(['must_change_password' => false])->save();
 
         return back()->with('status', 'Your password was changed.');
     }

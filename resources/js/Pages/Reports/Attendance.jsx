@@ -1,6 +1,7 @@
-import { Head, router } from '@inertiajs/react';
+import { Head } from '@inertiajs/react';
 import AppLayout from '../../Layouts/AppLayout';
 import EmptyState from '../../Components/EmptyState';
+import Pagination from '../../Components/Pagination';
 import ReportFilterPanel from '../../Components/Reports/ReportFilterPanel';
 import { inputClass } from '../Auth/Login';
 
@@ -77,9 +78,9 @@ export default function AttendanceReport({
                 </div>
             </ReportFilterPanel>
 
-            <section aria-label="Attendance totals" className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                {summaryCards.map((card) => (
-                    <article key={card.key} className="rounded-2xl border border-slate-200 bg-white p-4">
+            <section aria-label="Attendance totals" className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
+                {summaryCards.map((card, index) => (
+                    <article key={card.key} className={`rounded-2xl border border-slate-200 bg-white p-4 ${index === 0 ? 'col-span-2 lg:col-span-1' : ''}`}>
                         <p className="text-sm font-medium text-slate-500">{card.label}</p>
                         <p className="mt-2 text-2xl font-bold tracking-tight text-slate-950">
                             {summary[card.key].toLocaleString()}
@@ -98,56 +99,79 @@ export default function AttendanceReport({
                         <EmptyState title="No attendance records found" detail="Choose another year or section, or record attendance first." />
                     </div>
                 ) : (
-                    <div className="overflow-x-auto">
-                        <table className="min-w-full divide-y divide-slate-100 text-left text-sm">
-                            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-                                <tr>
-                                    <th className="px-5 py-3 font-semibold">Student</th>
-                                    <th className="px-5 py-3 font-semibold">Class / section</th>
-                                    <th className="px-5 py-3 text-right font-semibold">Days</th>
-                                    <th className="px-5 py-3 text-right font-semibold">Present</th>
-                                    <th className="px-5 py-3 text-right font-semibold">Absent</th>
-                                    <th className="px-5 py-3 text-right font-semibold">Late</th>
-                                    <th className="px-5 py-3 text-right font-semibold">Excused</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                                {students.data.map((student) => (
-                                    <tr key={student.id} className="hover:bg-slate-50/70">
-                                        <td className="whitespace-nowrap px-5 py-3.5">
-                                            <p className="font-medium text-slate-900">{studentName(student)}</p>
-                                            <p className="mt-0.5 text-xs text-slate-500">{student.admissionNumber}</p>
-                                        </td>
-                                        <td className="whitespace-nowrap px-5 py-3.5 text-slate-600">
-                                            {student.className} · {student.sectionName}
-                                        </td>
-                                        <td className="px-5 py-3.5 text-right font-medium text-slate-700">{student.markedDays}</td>
-                                        <td className="px-5 py-3.5 text-right text-emerald-700">{student.present}</td>
-                                        <td className="px-5 py-3.5 text-right text-rose-700">{student.absent}</td>
-                                        <td className="px-5 py-3.5 text-right text-amber-700">{student.late}</td>
-                                        <td className="px-5 py-3.5 text-right text-slate-600">{student.excused}</td>
+                    <>
+                        {/* Phones: one card per student, so nothing needs sideways scrolling. */}
+                        <ul className="divide-y divide-slate-100 md:hidden">
+                            {students.data.map((student) => (
+                                <li key={student.id} className="space-y-3 p-4">
+                                    <div className="min-w-0">
+                                        <p className="break-words font-medium text-slate-900">{studentName(student)}</p>
+                                        <p className="mt-0.5 break-all text-xs text-slate-500">{student.admissionNumber}</p>
+                                        <p className="mt-1 break-words text-sm text-slate-600">{student.className} · {student.sectionName}</p>
+                                    </div>
+                                    <dl className="grid grid-cols-5 gap-1 rounded-xl bg-slate-50 px-2 py-2.5 text-center">
+                                        <div>
+                                            <dt className="text-[11px] font-medium text-slate-500">Days</dt>
+                                            <dd className="mt-0.5 text-sm font-semibold text-slate-700">{student.markedDays}</dd>
+                                        </div>
+                                        <div>
+                                            <dt className="text-[11px] font-medium text-slate-500">Present</dt>
+                                            <dd className="mt-0.5 text-sm font-semibold text-emerald-700">{student.present}</dd>
+                                        </div>
+                                        <div>
+                                            <dt className="text-[11px] font-medium text-slate-500">Absent</dt>
+                                            <dd className="mt-0.5 text-sm font-semibold text-rose-700">{student.absent}</dd>
+                                        </div>
+                                        <div>
+                                            <dt className="text-[11px] font-medium text-slate-500">Late</dt>
+                                            <dd className="mt-0.5 text-sm font-semibold text-amber-700">{student.late}</dd>
+                                        </div>
+                                        <div>
+                                            <dt className="text-[11px] font-medium text-slate-500">Excused</dt>
+                                            <dd className="mt-0.5 text-sm font-semibold text-slate-600">{student.excused}</dd>
+                                        </div>
+                                    </dl>
+                                </li>
+                            ))}
+                        </ul>
+
+                        {/* Tablets and up: the table. */}
+                        <div className="hidden overflow-x-auto md:block">
+                            <table className="min-w-full divide-y divide-slate-100 text-left text-sm">
+                                <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                                    <tr>
+                                        <th className="px-5 py-3 font-semibold">Student</th>
+                                        <th className="px-5 py-3 font-semibold">Class / section</th>
+                                        <th className="px-5 py-3 text-right font-semibold">Days</th>
+                                        <th className="px-5 py-3 text-right font-semibold">Present</th>
+                                        <th className="px-5 py-3 text-right font-semibold">Absent</th>
+                                        <th className="px-5 py-3 text-right font-semibold">Late</th>
+                                        <th className="px-5 py-3 text-right font-semibold">Excused</th>
                                     </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                    {students.data.map((student) => (
+                                        <tr key={student.id} className="hover:bg-slate-50/70">
+                                            <td className="whitespace-nowrap px-5 py-3.5">
+                                                <p className="font-medium text-slate-900">{studentName(student)}</p>
+                                                <p className="mt-0.5 text-xs text-slate-500">{student.admissionNumber}</p>
+                                            </td>
+                                            <td className="whitespace-nowrap px-5 py-3.5 text-slate-600">
+                                                {student.className} · {student.sectionName}
+                                            </td>
+                                            <td className="px-5 py-3.5 text-right font-medium text-slate-700">{student.markedDays}</td>
+                                            <td className="px-5 py-3.5 text-right text-emerald-700">{student.present}</td>
+                                            <td className="px-5 py-3.5 text-right text-rose-700">{student.absent}</td>
+                                            <td className="px-5 py-3.5 text-right text-amber-700">{student.late}</td>
+                                            <td className="px-5 py-3.5 text-right text-slate-600">{student.excused}</td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    </>
                 )}
-                {students.links.length > 3 && (
-                    <nav aria-label="Attendance report pages" className="flex flex-wrap justify-between gap-2 border-t border-slate-100 px-5 py-4">
-                        {students.links.map((link) => (
-                            <button
-                                key={link.label}
-                                type="button"
-                                disabled={!link.url || link.active}
-                                onClick={() => link.url && router.get(link.url, {}, { preserveScroll: true })}
-                                aria-current={link.active ? 'page' : undefined}
-                                className={`rounded-lg px-3 py-2 text-sm ${link.active ? 'bg-teal-50 font-semibold text-teal-800' : 'text-slate-600'} disabled:opacity-40`}
-                            >
-                                {link.label.replace('&laquo;', '‹').replace('&raquo;', '›')}
-                            </button>
-                        ))}
-                    </nav>
-                )}
+                <Pagination links={students.links} from={students.from} to={students.to} total={students.total} />
             </section>
         </AppLayout>
     );

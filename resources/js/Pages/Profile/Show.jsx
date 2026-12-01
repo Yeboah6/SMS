@@ -20,6 +20,7 @@ export default function ProfileShow({ account, profile, locked }) {
                 <div className="min-w-0 flex-1">
                     <h2 className="truncate text-xl font-bold tracking-tight text-slate-950">{account.name}</h2>
                     <p className="mt-0.5 truncate text-sm text-slate-500">{account.email}</p>
+                    {account.internalEmail && <p className="mt-0.5 truncate text-sm font-medium text-teal-800">{account.internalEmail} · internal school identity</p>}
                     <div className="mt-2 flex flex-wrap gap-1.5">
                         {account.roles.length === 0 ? <span className="text-xs text-slate-400">No role assigned</span> : account.roles.map((role) => <span key={role} className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">{role}</span>)}
                     </div>

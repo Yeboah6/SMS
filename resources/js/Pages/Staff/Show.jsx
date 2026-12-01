@@ -51,6 +51,7 @@ export default function StaffShow({ member, can }) {
                     {member.hasAccount ? (
                         <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
                             <Detail label="Email" value={member.email} />
+                            <Detail label="Internal school address" value={member.internalEmail} />
                             <Detail label="Role" value={member.role} />
                             <Detail label="Teaching" value={member.isTeacher ? 'Can be assigned classes and subjects' : 'Non-teaching staff'} />
                         </dl>

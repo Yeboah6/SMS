@@ -12,6 +12,7 @@ use App\Models\Student;
 use App\Models\StudentActivity;
 use App\Models\Subject;
 use App\Models\User;
+use App\Notifications\SchoolWorkflowNotification;
 use App\Services\AcademicStructureService;
 use App\Services\AcademicYearService;
 use App\Services\HomeworkService;
@@ -98,11 +99,13 @@ function createHomeworkAssignment(User $teacher, Section $section, Subject $subj
 }
 
 test('assigned teachers can publish homework and principals can view the assignment', function () {
-    [$teacher, , , , $section, $subject] = createHomeworkScenario();
+    [$teacher, , $year, , $section, $subject] = createHomeworkScenario();
+    createHomeworkStudent($section, $year, 'HW-STUDENT-NOTIFY');
 
     $this->actingAs($teacher)->post(route('homework.store'), [
         'section_id' => $section->id,
         'subject_id' => $subject->id,
+        'type' => 'homework',
         'title' => 'Fractions practice',
         'instructions' => 'Solve the assigned fraction problems and show your work.',
         'assigned_date' => today()->toDateString(),
@@ -118,7 +121,6 @@ test('assigned teachers can publish homework and principals can view the assignm
         'title' => 'Fractions practice',
         'max_points' => 100,
     ]);
-
     $this->actingAs($teacher)->get(route('homework.index'))
         ->assertOk()
         ->assertInertia(fn ($page) => $page
@@ -135,6 +137,79 @@ test('assigned teachers can publish homework and principals can view the assignm
             ->component('Homework/Index')
             ->where('assignments.total', 1)
             ->where('assignments.data.0.title', 'Fractions practice'));
+});
+
+test('creating homework notifies enrolled students and their linked parents', function () {
+    [$teacher, , $year, , $section, $subject] = createHomeworkScenario();
+    [$studentUser, $student] = createHomeworkStudent($section, $year, 'HW-STUDENT-NOTIFY');
+    $parent = User::factory()->create();
+    $parent->assignRole('Parent');
+    $guardian = Guardian::query()->create([
+        'user_id' => $parent->id,
+        'name' => 'Homework Notification Parent',
+        'phone' => '555-0188',
+    ]);
+    $student->guardians()->attach($guardian->id, [
+        'relationship' => 'Parent',
+        'is_primary' => true,
+        'lives_with_student' => true,
+    ]);
+
+    $assignment = createHomeworkAssignment($teacher, $section, $subject);
+
+    foreach ([$studentUser, $parent] as $recipient) {
+        expect($recipient->notifications()->count())->toBe(1);
+
+        $notification = $recipient->notifications()->firstOrFail();
+        expect($notification->data)->toMatchArray([
+            'title' => 'New homework assigned',
+            'body' => 'Fractions practice is due '.today()->addDays(5)->toDateString().'.',
+            'url' => route('homework.show', $assignment, false),
+        ]);
+        expect($notification->type)->toBe(SchoolWorkflowNotification::class);
+    }
+});
+
+test('creating classwork notifies enrolled students and their linked parents as classwork', function () {
+    [$teacher, , $year, , $section, $subject] = createHomeworkScenario();
+    [$studentUser, $student] = createHomeworkStudent($section, $year, 'HW-CLASSWORK-NOTIFY');
+    $parent = User::factory()->create();
+    $parent->assignRole('Parent');
+    $guardian = Guardian::query()->create([
+        'user_id' => $parent->id,
+        'name' => 'Classwork Notification Parent',
+        'phone' => '555-0199',
+    ]);
+    $student->guardians()->attach($guardian->id, [
+        'relationship' => 'Parent',
+        'is_primary' => true,
+        'lives_with_student' => true,
+    ]);
+
+    $assignment = app(HomeworkService::class)->create([
+        'section_id' => $section->id,
+        'subject_id' => $subject->id,
+        'type' => 'classwork',
+        'title' => 'Fractions exercise',
+        'instructions' => 'Complete the exercise in class.',
+        'assigned_date' => today()->toDateString(),
+        'due_date' => today()->addDays(5)->toDateString(),
+        'max_points' => 100,
+    ], $teacher);
+
+    expect($assignment->due_date->toDateString())->toBe(today()->toDateString());
+
+    foreach ([$studentUser, $parent] as $recipient) {
+        expect($recipient->notifications()->count())->toBe(1);
+
+        $notification = $recipient->notifications()->firstOrFail();
+        expect($notification->data)->toMatchArray([
+            'title' => 'New classwork assigned',
+            'body' => 'Fractions exercise is scheduled for '.today()->toDateString().'.',
+            'url' => route('homework.show', $assignment, false),
+        ]);
+        expect($notification->type)->toBe(SchoolWorkflowNotification::class);
+    }
 });
 
 test('teachers cannot create homework for sections or subjects outside their assignment', function () {

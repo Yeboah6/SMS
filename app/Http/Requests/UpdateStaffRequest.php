@@ -25,7 +25,7 @@ class UpdateStaffRequest extends FormRequest
         return [
             'role' => ['required', Rule::in(StaffDirectoryService::LINKABLE_ROLES)],
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($staff->user_id)],
+            'email' => ['nullable', 'email', 'max:255', Rule::unique('users', 'email')->ignore($staff->user_id)],
             // Optional when an account exists (blank keeps the current password); required to create one.
             'password' => [Rule::requiredIf($staff->user_id === null), 'nullable', 'confirmed', Password::defaults()],
             'department_id' => ['nullable', 'integer', 'exists:departments,id'],

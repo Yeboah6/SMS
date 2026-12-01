@@ -151,6 +151,29 @@ test('assigned teachers can view a section roster and record daily attendance', 
         ->not->toHaveKey('remarks');
 });
 
+test('recording a new absence notifies linked student and guardian accounts', function () {
+    [$teacher, , $year, $section] = createAttendanceScenario();
+    $student = createAttendanceStudent('ATT-STU-ABSENT');
+    enrolAttendanceStudents($section, $year, [$student]);
+    $studentUser = User::factory()->create();
+    $student->user()->associate($studentUser)->save();
+    $guardian = $student->guardians()->firstOrFail();
+    $guardianUser = User::factory()->create();
+    $guardian->user()->associate($guardianUser)->save();
+
+    $this->actingAs($teacher)->post(route('attendance.store'), [
+        'academic_year_id' => $year->id,
+        'section_id' => $section->id,
+        'attendance_date' => '2030-08-02',
+        'records' => [
+            ['student_id' => $student->id, 'status' => 'absent'],
+        ],
+    ])->assertRedirect();
+
+    expect($studentUser->notifications()->where('data->title', 'Student absence recorded')->count())->toBe(1)
+        ->and($guardianUser->notifications()->where('data->title', 'Student absence recorded')->count())->toBe(1);
+});
+
 test('staff attendance registers paginate visible sections and preserve the selected date', function () {
     [, , $year, $firstSection] = createAttendanceScenario();
     $administrator = User::factory()->create();

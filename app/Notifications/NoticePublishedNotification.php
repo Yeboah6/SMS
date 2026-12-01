@@ -4,14 +4,16 @@ namespace App\Notifications;
 
 use App\Models\Notice;
 use App\Models\SchoolSetting;
+use App\Models\User;
 use App\Notifications\Channels\SmsChannel;
+use App\Notifications\Contracts\SmsNotification;
 use App\Services\SchoolSettingsService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
-class NoticePublishedNotification extends Notification implements ShouldQueue
+class NoticePublishedNotification extends Notification implements ShouldQueue, SmsNotification
 {
     use Queueable;
 
@@ -87,6 +89,14 @@ class NoticePublishedNotification extends Notification implements ShouldQueue
         $templates = array_replace(self::templatesFromSettings(), $this->templates);
 
         return strtr($templates['notice_sms_body'], $this->templateValues());
+    }
+
+    /** @return list<string> */
+    public function recipients(object $notifiable): array
+    {
+        return $notifiable instanceof User
+            ? $notifiable->routeNotificationForSms()
+            : [];
     }
 
     /**

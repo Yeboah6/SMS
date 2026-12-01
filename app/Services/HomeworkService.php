@@ -19,7 +19,10 @@ use Illuminate\Validation\ValidationException;
 
 class HomeworkService
 {
-    public function __construct(private StudentActivityService $activities) {}
+    public function __construct(
+        private StudentActivityService $activities,
+        private WorkflowNotificationService $notifications,
+    ) {}
 
     /**
      * @param  array{section_id: int, subject_id: int, title: string, instructions: string, assigned_date: string, due_date: string, max_points: int|float}  $data
@@ -42,6 +45,10 @@ class HomeworkService
             $staff = $this->activeTeacherFor($actor, 'homework.create');
             $this->authorizeSubjectAssignment($staff, $section->academic_year_id, $section->id, $data['subject_id']);
 
+            if (($data['type'] ?? 'homework') === 'classwork') {
+                $data['due_date'] = $data['assigned_date'];
+            }
+
             $assignedDate = Carbon::parse($data['assigned_date']);
             $dueDate = Carbon::parse($data['due_date']);
             if (
@@ -55,11 +62,31 @@ class HomeworkService
                 ]);
             }
 
-            return HomeworkAssignment::query()->create([
+            $assignment = HomeworkAssignment::query()->create([
                 ...$data,
                 'academic_year_id' => $year->id,
                 'assigned_by' => $actor->id,
             ]);
+
+            $students = Student::query()
+                ->where('status', 'active')
+                ->whereHas('enrolments', fn ($enrolments) => $enrolments
+                    ->where('academic_year_id', $year->id)
+                    ->where('section_id', $section->id)
+                    ->where('status', 'active'))
+                ->with(['user', 'guardians.user'])
+                ->get();
+            $assignmentType = $assignment->type === 'classwork' ? 'classwork' : 'homework';
+            $this->notifications->notifyStudents(
+                $students,
+                "New {$assignmentType} assigned",
+                $assignmentType === 'classwork'
+                    ? $assignment->title.' is scheduled for '.$assignment->assigned_date->toDateString().'.'
+                    : $assignment->title.' is due '.$assignment->due_date->toDateString().'.',
+                route('homework.show', $assignment, false),
+            );
+
+            return $assignment;
         });
     }
 
@@ -90,6 +117,10 @@ class HomeworkService
 
             $staff = $this->activeTeacherFor($actor, 'homework.update');
             $this->authorizeSubjectAssignment($staff, $assignment->academic_year_id, $assignment->section_id, $assignment->subject_id);
+
+            if ($assignment->type === 'classwork') {
+                $data['due_date'] = $data['assigned_date'];
+            }
 
             $assignedDate = Carbon::parse($data['assigned_date']);
             $dueDate = Carbon::parse($data['due_date']);
@@ -144,6 +175,8 @@ class HomeworkService
                     'content' => 'Homework submissions are closed for this locked academic year.',
                 ]);
             }
+
+            $label = $assignment->type === 'classwork' ? 'Classwork' : 'Homework';
 
             $student = Student::query()
                 ->where('user_id', $actor->id)
@@ -210,7 +243,8 @@ class HomeworkService
                 $student,
                 $actor,
                 $eventType,
-                ($eventType === 'homework.submitted' ? 'Homework submitted' : 'Homework resubmitted').' for '.$assignment->title.'.',
+                // ($eventType === 'homework.submitted' ? 'Homework submitted' : 'Homework resubmitted').' for '.$assignment->title.'.',
+                ($eventType === 'homework.submitted' ? "{$label} submitted" : "{$label} resubmitted").' for '.$assignment->title.'.',
                 $year,
                 [
                     'homework_assignment_id' => $assignment->id,
@@ -241,6 +275,8 @@ class HomeworkService
                 ->lockForUpdate()
                 ->findOrFail($homeworkAssignment->id);
             $year = AcademicYear::query()->lockForUpdate()->findOrFail($assignment->academic_year_id);
+
+            $label = $assignment->type === 'classwork' ? 'Classwork' : 'Homework';
 
             if ($year->status === AcademicYearStatus::Locked) {
                 throw ValidationException::withMessages([
@@ -280,7 +316,8 @@ class HomeworkService
                 $submission->student,
                 $actor,
                 'homework.graded',
-                'Homework graded for '.$assignment->title.'.',
+                // 'Homework graded for '.$assignment->title.'.',
+                "{$label} graded for ".$assignment->title.'.',
                 $year,
                 [
                     'homework_assignment_id' => $assignment->id,

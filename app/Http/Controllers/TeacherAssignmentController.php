@@ -7,8 +7,11 @@ use App\Http\Requests\AssignTeacherToSubjectRequest;
 use App\Models\Section;
 use App\Models\Staff;
 use App\Models\Subject;
+use App\Models\TeacherClassAssignment;
+use App\Models\TeacherSubjectAssignment;
 use App\Services\AcademicStructureService;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 
 class TeacherAssignmentController extends Controller
 {
@@ -34,5 +37,35 @@ class TeacherAssignmentController extends Controller
         $service->assignTeacherToSubject($staff, $section, $subject);
 
         return back()->with('status', 'Teacher assigned to subject.');
+    }
+
+    public function destroySection(
+        Request $request,
+        Section $section,
+        TeacherClassAssignment $assignment,
+        AcademicStructureService $service,
+    ): RedirectResponse {
+        abort_unless($request->user()->can('teacher_assignments.manage'), 403);
+        abort_unless($assignment->section_id === $section->id, 404);
+
+        $subjectsRemoved = $service->unassignTeacherFromSection($assignment);
+
+        return back()->with('status', $subjectsRemoved > 0
+            ? "Teacher removed from section and {$subjectsRemoved} subject ".($subjectsRemoved === 1 ? 'assignment' : 'assignments').'.'
+            : 'Teacher removed from section.');
+    }
+
+    public function destroySubject(
+        Request $request,
+        Section $section,
+        TeacherSubjectAssignment $assignment,
+        AcademicStructureService $service,
+    ): RedirectResponse {
+        abort_unless($request->user()->can('teacher_assignments.manage'), 403);
+        abort_unless($assignment->section_id === $section->id, 404);
+
+        $service->unassignTeacherFromSubject($assignment);
+
+        return back()->with('status', 'Teacher removed from subject.');
     }
 }

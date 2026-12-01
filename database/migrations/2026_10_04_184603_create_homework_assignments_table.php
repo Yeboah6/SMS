@@ -14,6 +14,7 @@ return new class extends Migration
         Schema::create('homework_assignments', function (Blueprint $table): void {
             $table->id();
             $table->foreignId('academic_year_id')->constrained()->restrictOnDelete();
+            $table->string('type', 20)->default('homework');
             $table->foreignId('section_id')->constrained()->restrictOnDelete();
             $table->foreignId('subject_id')->constrained()->restrictOnDelete();
             $table->foreignId('assigned_by')->constrained('users')->restrictOnDelete();
@@ -26,6 +27,7 @@ return new class extends Migration
 
             $table->index(['academic_year_id', 'section_id', 'due_date'], 'homework_year_section_due_index');
             $table->index(['section_id', 'subject_id', 'academic_year_id'], 'homework_scope_index');
+            $table->index(['academic_year_id', 'type'], 'homework_year_type_index');
         });
 
         Schema::create('homework_submissions', function (Blueprint $table): void {

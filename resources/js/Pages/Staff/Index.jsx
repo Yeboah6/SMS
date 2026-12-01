@@ -36,6 +36,7 @@ export default function StaffIndex({ staff, filters, can }) {
                         </form>
                         {can.manageDepartments && <Link href="/departments" className="text-sm font-semibold text-teal-800 hover:text-teal-950">Departments</Link>}
                         {can.manageDesignations && <Link href="/designations" className="text-sm font-semibold text-teal-800 hover:text-teal-950">Designations</Link>}
+                        {can.viewInternalAccounts && <Link href="/internal-staff-accounts" className="text-sm font-semibold text-teal-800 hover:text-teal-950">Internal identities</Link>}
                         {can.create && <Link href="/staff/create" className="rounded-xl bg-teal-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-900">Add staff</Link>}
                     </div>
                 </div>

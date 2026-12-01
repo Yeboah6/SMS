@@ -621,7 +621,7 @@ class StudentController extends Controller
         return back()->with('status', 'Password reset to the default. The student must choose a new one on next sign-in.');
     }
 
-    public function destroy(Request $request, Student $student, StudentProfileService $service): RedirectResponse
+    public function destroy(Request $request, Student $student, StudentProfileService $service, StudentAccountService $studentAccounts): RedirectResponse
     {
         $student = Student::query()->visibleTo($request->user())->findOrFail($student->getKey());
         $this->authorize('delete', $student);

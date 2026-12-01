@@ -17,7 +17,10 @@ use Illuminate\Validation\ValidationException;
 
 class AttendanceService
 {
-    public function __construct(private StudentActivityService $activities) {}
+    public function __construct(
+        private StudentActivityService $activities,
+        private WorkflowNotificationService $notifications,
+    ) {}
 
     /**
      * @return Collection<int, Enrolment>
@@ -98,7 +101,7 @@ class AttendanceService
                     ->orWhereDate('exit_date', '>=', $date))
                 ->orderBy('student_id')
                 ->lockForUpdate()
-                ->with('student:id')
+                ->with('student:id,first_name')
                 ->get();
             $enrolments = $roster->keyBy('student_id');
             $rosterIds = $roster->pluck('student_id')->map(fn ($studentId): int => (int) $studentId);
@@ -153,6 +156,15 @@ class AttendanceService
                         'status' => $record['status'],
                     ],
                 );
+
+                if ($record['status'] === 'absent' && $previousStatus !== 'absent') {
+                    $this->notifications->notifyStudents(
+                        [$enrolments->get($record['student_id'])->student],
+                        'Student absence recorded',
+                        $enrolments->get($record['student_id'])->student->first_name.' was marked absent on '.$date->toDateString().'.',
+                        route('attendance.index', [], false),
+                    );
+                }
             }
 
             return $attendance->refresh();

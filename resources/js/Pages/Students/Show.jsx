@@ -5,7 +5,6 @@ import AppLayout from '../../Layouts/AppLayout';
 import { Field, inputClass } from '../Auth/Login';
 
 export default function StudentShow({ student, canEdit, canDelete, canEnrol, canResetPassword, canTransfer, transferEnrolmentId, transfers, canUploadDocuments, canViewNotes, canCreateNotes, canViewAuditHistory, auditEntries, academicYears, classes, today, canManageGuardianAccounts, eligibleParentAccounts, canViewAttendance, attendanceRecords, canViewResults, examMarks, canViewFees, invoices, canViewHomework, homeworkSubmissions, canViewSupplySales, supplySales, history }) {
-    // const { status } = usePage().props;
     const [activeTab, setActiveTab] = useState('overview');
     const enrolmentForm = useForm({
         academic_year_id: '',

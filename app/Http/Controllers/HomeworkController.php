@@ -18,6 +18,7 @@ use App\Services\HomeworkService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -35,6 +36,7 @@ class HomeworkController extends Controller
             $view = '';
         }
         $today = today()->toDateString();
+        $type = in_array($request->string('type')->toString(), HomeworkAssignment::TYPES, true) ? $request->string('type')->toString() : '';
 
         $query = $this->scopedQuery($c)
             ->with(['section:id,name,class_id', 'section.schoolClass:id,name', 'subject:id,name', 'assigner:id,name', 'submissions' => fn ($submissions) => $this->limitSubmissions($submissions, $c)])
@@ -47,6 +49,7 @@ class HomeworkController extends Controller
             ->when($view === 'closed', fn ($inner) => $inner->whereDate('due_date', '<', $today))
             ->when($view === 'grading', fn ($inner) => $inner->whereHas('submissions', fn ($submissions) => $submissions->whereNull('graded_at')))
             ->when($view === 'open', fn ($inner) => $inner->orderBy('due_date'), fn ($inner) => $inner->orderByDesc('assigned_date'))
+            ->when($type !== '', fn ($inner) => $inner->where('type', $type))
             ->orderByDesc('id');
 
         $paginator = $query->paginate(15)->withQueryString();
@@ -57,11 +60,12 @@ class HomeworkController extends Controller
         return Inertia::render('Homework/Index', [
             'academicYear' => $c['year']?->only(['id', 'name']),
             'assignments' => $paginator,
-            'filters' => ['search' => $search, 'view' => $view],
             'role' => $this->role($c),
             'children' => $c['isParent'] ? $c['children']->map(fn (Student $child): array => ['id' => $child->id, 'name' => $this->studentName($child)])->values() : [],
             'selectedStudentId' => $c['selectedStudentId'],
             'canCreate' => $this->canCreate($c),
+            'filters' => ['search' => $search, 'view' => $view, 'type' => $type],
+            'initialType' => $request->string('type')->toString() === 'classwork' ? 'classwork' : 'homework',
         ]);
     }
 
@@ -79,9 +83,12 @@ class HomeworkController extends Controller
 
     public function store(StoreHomeworkAssignmentRequest $request, HomeworkService $service): RedirectResponse
     {
-        $service->create($request->validated(), $request->user());
+        $assignment = $service->create($request->validated(), $request->user());
 
-        return to_route('homework.index')->with('status', 'Homework assigned.');
+        $classwork = $assignment->type === 'classwork';
+
+        return to_route('homework.index', $classwork ? ['type' => 'classwork'] : [])
+            ->with('status', $classwork ? 'Classwork assigned.' : 'Homework assigned.');
     }
 
     public function show(Request $request, HomeworkAssignment $homeworkAssignment): Response
@@ -326,7 +333,7 @@ class HomeworkController extends Controller
         ];
     }
 
-    /** @return \Illuminate\Support\Collection<int, Enrolment> */
+    /** @return Collection<int, Enrolment> */
     private function roster(?AcademicYear $year, HomeworkAssignment $assignment)
     {
         return $year

@@ -43,6 +43,7 @@ return new class extends Migration
             $table->json('grade_settings')->nullable();
             $table->json('fee_settings')->nullable();
             $table->json('notification_settings')->nullable();
+            $table->string('login_background_path')->nullable();
             $table->timestamps();
         });
     }

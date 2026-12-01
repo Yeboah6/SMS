@@ -20,8 +20,29 @@ class HandleInertiaRequests extends Middleware
         $user = $request->user();
         $schoolSettings = SchoolSetting::query()
             ->where('singleton_key', 'primary')
-            ->first(['school_name', 'logo_path', 'fee_settings']);
+            ->first(['school_name', 'logo_path', 'login_background_path', 'fee_settings']);
         $recentNotices = null;
+        $notificationSummary = null;
+
+        if ($user) {
+            $notificationSummary = fn (): array => [
+                'unreadCount' => $user->unreadNotifications()->count(),
+                'items' => $user->notifications()
+                    ->latest('created_at')
+                    ->latest('id')
+                    ->limit(5)
+                    ->get(['id', 'type', 'data', 'created_at', 'read_at'])
+                    ->map(fn ($notification): array => [
+                        'id' => $notification->id,
+                        'title' => $notification->data['title'] ?? Str::headline(class_basename($notification->type)),
+                        'body' => $this->notificationBody($notification->data),
+                        'createdAt' => $notification->created_at?->toIso8601String(),
+                        'readAt' => $notification->read_at?->toIso8601String(),
+                        'url' => $this->notificationUrl($notification->data),
+                    ])
+                    ->all(),
+            ];
+        }
 
         if ($user && (
             $user->can('notices.publish')
@@ -52,15 +73,19 @@ class HandleInertiaRequests extends Middleware
             ...parent::share($request),
             'appName' => config('app.name'),
             'activeAcademicYear' => AcademicYear::active()->first(['id', 'name'])?->only(['id', 'name']),
-            'schoolSettings' => $schoolSettings?->only(['school_name', 'logo_path']),
+            'schoolSettings' => $schoolSettings?->only(['school_name', 'logo_path', 'login_background_path']),
             'schoolLogoUrl' => $schoolSettings?->logo_path
                 ? Storage::disk('public')->url($schoolSettings->logo_path)
+                : null,
+            'loginBackgroundUrl' => $schoolSettings?->login_background_path
+                ? Storage::disk('public')->url($schoolSettings->login_background_path)
                 : null,
             'feeSettings' => array_replace(
                 ['currency_code' => 'GHS', 'default_due_days' => 30],
                 $schoolSettings?->fee_settings ?? [],
             ),
             'recentNotices' => $recentNotices,
+            'notificationSummary' => $notificationSummary,
             'auth' => [
                 'user' => $user
                     ? [
@@ -74,5 +99,48 @@ class HandleInertiaRequests extends Middleware
             ],
             'status' => $request->session()->get('status'),
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function notificationUrl(array $data): string
+    {
+        $url = $data['url'] ?? null;
+
+        if (
+            is_string($url)
+            && str_starts_with($url, '/')
+            && ! str_starts_with($url, '//')
+            && ! str_contains($url, '\\')
+            && parse_url($url, PHP_URL_HOST) === null
+            && parse_url($url, PHP_URL_SCHEME) === null
+        ) {
+            return $url;
+        }
+
+        if (isset($data['notice_id']) && is_numeric($data['notice_id'])) {
+            return route('notices.show', (int) $data['notice_id'], false);
+        }
+
+        return route('dashboard', [], false);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function notificationBody(array $data): string
+    {
+        $body = $data['body'] ?? $data['message'] ?? '';
+
+        if (! is_string($body)) {
+            $body = '';
+        }
+
+        if (isset($data['internal_email']) && is_string($data['internal_email'])) {
+            $body .= ' Internal address: '.$data['internal_email'];
+        }
+
+        return $body;
     }
 }

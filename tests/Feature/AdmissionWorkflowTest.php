@@ -56,6 +56,7 @@ function createAdmissionSchoolPlacement(): array
 
 test('receptionists can record enquiries and administrators can view the admissions pipeline', function () {
     $receptionist = createAdmissionUser('Receptionist');
+    $admin = createAdmissionUser('Super Admin');
 
     $this->actingAs($receptionist)->post(route('admissions.store'), validAdmissionData())
         ->assertRedirect()
@@ -66,7 +67,8 @@ test('receptionists can record enquiries and administrators can view the admissi
         ->and($admission->application_number)->toBe('APP-00000001')
         ->and($admission->created_by)->toBe($receptionist->id);
 
-    $admin = createAdmissionUser('Super Admin');
+    expect($admin->notifications()->firstOrFail()->data['title'])->toBe('New admission enquiry');
+
     $this->actingAs($admin)->get(route('admissions.index'))
         ->assertOk()
         ->assertInertia(fn ($page) => $page
@@ -74,6 +76,16 @@ test('receptionists can record enquiries and administrators can view the admissi
             ->has('admissions.data', 1)
             ->where('admissions.data.0.childName', 'Alex Morgan Learner')
             ->where('admissions.data.0.status', 'enquiry'));
+});
+
+test('public enquiries notify users with admissions access', function () {
+    $admin = createAdmissionUser('Super Admin');
+
+    $this->post(route('public-enquiry.store'), validAdmissionData())
+        ->assertRedirect()
+        ->assertSessionHas('status', 'Thank you. The admissions team will contact you soon.');
+
+    expect($admin->notifications()->firstOrFail()->data['title'])->toBe('New admission enquiry');
 });
 
 test('students cannot create or view admissions', function () {

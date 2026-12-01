@@ -13,6 +13,8 @@ use Illuminate\Validation\ValidationException;
 
 class LeaveRequestService
 {
+    public function __construct(private WorkflowNotificationService $notifications) {}
+
     /**
      * @param  array{leave_type: string, start_date: string, end_date: string, reason: string, student_id?: int}  $data
      */
@@ -77,7 +79,7 @@ class LeaveRequestService
                 ]);
             }
 
-            return LeaveRequest::query()->create([
+            $leaveRequest = LeaveRequest::query()->create([
                 ...$data,
                 'staff_id' => $staff && $staff->status === 'active' && $actor->can('leave.apply')
                     ? $staff->id
@@ -86,6 +88,18 @@ class LeaveRequestService
                 'submitted_by' => $actor->id,
                 'status' => 'pending',
             ]);
+
+            $approvers = User::permission('leave.approve')
+                ->where('id', '<>', $actor->id)
+                ->get();
+            $this->notifications->notifyUsers(
+                $approvers,
+                'Leave request submitted',
+                $actor->name.' submitted a leave request for '.$leaveRequest->start_date->toDateString().'.',
+                route('leave-requests.index', [], false),
+            );
+
+            return $leaveRequest;
         });
     }
 
@@ -117,6 +131,12 @@ class LeaveRequestService
                 'reviewed_at' => now(),
                 'review_comments' => $data['review_comments'] ?? null,
             ]);
+            $this->notifications->notifyUsers(
+                [$leaveRequest->submitter],
+                'Leave request '.$data['outcome'],
+                'Your leave request for '.$leaveRequest->start_date->toDateString().' was '.$data['outcome'].'.',
+                route('leave-requests.index', [], false),
+            );
 
             return $leaveRequest->refresh();
         });

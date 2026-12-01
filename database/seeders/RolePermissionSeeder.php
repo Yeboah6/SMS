@@ -36,6 +36,9 @@ class RolePermissionSeeder extends Seeder
         'staff.create',
         'staff.update',
         'staff.delete',
+        'staff.internal_accounts.view',
+        'staff.internal_accounts.manage',
+        'staff.internal_accounts.export',
         'class_subjects.assign',
         'teacher_assignments.manage',
         'departments.manage',
@@ -110,10 +113,13 @@ class RolePermissionSeeder extends Seeder
             'expenses.update', 'reports.view', 'reports.export', 'reports.financial.view',
             'reports.financial.export', 'notices.view',
         ],
-        // 'Book Keeper' => [
-        //     'dashboard.view', 'library.view', 'library.create', 'library.issue',
-        //     'library.return', 'library.renew', 'reports.view', 'notices.view',
-        // ],
+        'Book Keeper' => [
+            'supplies.dashboard.view', 'supplies.items.view', 'supplies.items.create', 'supplies.items.update',
+            'supplies.categories.manage', 'supplies.suppliers.view', 'supplies.suppliers.manage',
+            'supplies.purchases.view', 'supplies.purchases.create', 'supplies.stock.view', 'supplies.stock.adjust',
+            'supplies.sales.view', 'supplies.sales.create', 'supplies.payments.create',
+            'supplies.requirements.view', 'supplies.requirements.manage', 'supplies.requirements.fulfil_external',
+        ],
         'Receptionist' => [
             'dashboard.view', 'students.view', 'students.create', 'guardians.view',
             'guardians.create', 'guardians.update', 'guardians.manage_accounts', 'students.enrol', 'students.documents.manage', 'admissions.view', 'admissions.create',

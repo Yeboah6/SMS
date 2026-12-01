@@ -201,21 +201,6 @@ class NoticeController extends Controller
         return back()->with('status', 'Notice withdrawn from the board.');
     }
 
-    public function markRead(string $notificationId, Request $request): RedirectResponse
-    {
-        $notification = $request->user()->notifications()->findOrFail($notificationId);
-        $notification->markAsRead();
-
-        return back()->with('status', 'Notification marked as read.');
-    }
-
-    public function markAllRead(Request $request): RedirectResponse
-    {
-        $this->unreadNotifications($request->user())->each->markAsRead();
-
-        return back()->with('status', 'All notifications marked as read.');
-    }
-
     // ------------------------------------------------------------------ helpers
 
     /** Publishers see every notice; others see published notices for their audience, plus their own drafts. */

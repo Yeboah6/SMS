@@ -7,16 +7,22 @@ use App\Http\Requests\UpdateStaffRequest;
 use App\Models\Department;
 use App\Models\Designation;
 use App\Models\Staff;
+use App\Services\StaffAccountDeliveryService;
 use App\Services\StaffDirectoryService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Password;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class StaffController extends Controller
 {
-    private const WITH_ACCOUNT = ['department:id,name', 'designation:id,name', 'user:id,name,email', 'user.roles:id,name'];
+    private const WITH_ACCOUNT = [
+        'department:id,name',
+        'designation:id,name',
+        'user:id,name,email',
+        'user.roles:id,name',
+        'internalStaffAccount:id,user_id,internal_email,status,must_change_password',
+    ];
 
     public function index(Request $request): Response
     {
@@ -41,6 +47,7 @@ class StaffController extends Controller
                     'staffNumber' => $member->staff_number,
                     'name' => $member->name,
                     'email' => $member->user?->email ?? $member->email,
+                    'internalEmail' => $member->internalStaffAccount?->internal_email,
                     'phone' => $member->phone,
                     'role' => StaffDirectoryService::roleOf($member->user),
                     'isTeacher' => $member->is_teacher,
@@ -55,6 +62,7 @@ class StaffController extends Controller
                 'delete' => $user->can('staff.delete'),
                 'manageDepartments' => $user->can('departments.manage'),
                 'manageDesignations' => $user->can('designations.manage'),
+                'viewInternalAccounts' => $user->can('staff.internal_accounts.view'),
             ],
         ]);
     }
@@ -69,21 +77,22 @@ class StaffController extends Controller
         ]);
     }
 
-    public function store(StoreStaffRequest $request, StaffDirectoryService $service): RedirectResponse
-    {
+    public function store(
+        StoreStaffRequest $request,
+        StaffDirectoryService $service,
+        StaffAccountDeliveryService $delivery,
+    ): RedirectResponse {
         $staff = $service->create($request->validated());
-        $redirect = to_route('staff.show', $staff)
-            ->with('status', "Staff profile {$staff->staff_number} created.");
+        $result = $delivery->deliver($staff);
+        $status = "Staff profile {$staff->staff_number} created.";
 
-        if (Password::sendResetLink(['email' => $staff->email]) === Password::RESET_LINK_SENT) {
-            $redirect->with('status', "Staff profile {$staff->staff_number} created. Password setup link sent to {$staff->email}.");
-        } else {
-            $redirect->withErrors([
-                'password_setup' => "Staff profile {$staff->staff_number} was created, but the password setup link could not be sent. Ask {$staff->email} to use Forgot password to request a new link.",
-            ]);
+        if ($result['smsQueued']) {
+            $status .= ' Internal school email queued for SMS delivery.';
         }
 
-        return $redirect;
+        return to_route('staff.show', $staff)
+            ->with('status', $status)
+            ->withErrors($result['errors']);
     }
 
     public function show(Request $request, Staff $staff): Response
@@ -114,20 +123,30 @@ class StaffController extends Controller
         ]);
     }
 
-    public function update(UpdateStaffRequest $request, Staff $staff, StaffDirectoryService $service): RedirectResponse
-    {
-        [$staff, $generatedPassword] = $service->update($staff, $request->validated());
+    public function update(
+        UpdateStaffRequest $request,
+        Staff $staff,
+        StaffDirectoryService $service,
+        StaffAccountDeliveryService $delivery,
+    ): RedirectResponse {
+        [$staff, $accountCreated] = $service->update($staff, $request->validated());
+        $status = 'Staff profile updated.';
+        $errors = [];
 
-        $redirect = to_route('staff.show', $staff)->with('status', 'Staff profile updated.');
+        if ($accountCreated) {
+            $result = $delivery->deliver($staff);
+            $status .= ' Sign-in account created.';
 
-        if ($generatedPassword) {
-            $redirect->with('generated_credentials', [
-                'email' => $staff->email,
-                'password' => $generatedPassword,
-            ]);
+            if ($result['smsQueued']) {
+                $status .= ' Internal school email queued for SMS delivery.';
+            }
+
+            $errors = $result['errors'];
         }
 
-        return $redirect;
+        return to_route('staff.show', $staff)
+            ->with('status', $status)
+            ->withErrors($errors);
     }
 
     public function destroy(Request $request, Staff $staff, StaffDirectoryService $service): RedirectResponse
@@ -156,6 +175,7 @@ class StaffController extends Controller
             'staffNumber' => $staff->staff_number,
             'name' => $staff->name,
             'email' => $staff->user?->email ?? $staff->email,
+            'internalEmail' => $staff->internalStaffAccount?->internal_email,
             'phone' => $staff->phone,
             'joiningDate' => $staff->joining_date?->toDateString(),
             'qualifications' => $staff->qualifications,

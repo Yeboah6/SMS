@@ -329,9 +329,18 @@ test('invoice generation creates a complete itemized invoice once for every enro
             ->where('invoices.total', 2));
 });
 
+test('issuing an invoice notifies the linked student account', function () {
+    [$accountant, $year, $schoolClass] = createFeeScenario();
+    [$studentUser] = createFeeStudent($year, $schoolClass, 'FEE-STUDENT-NOTIFY');
+
+    app(FeeService::class)->generateInvoices($year->id, $schoolClass->id, $accountant);
+
+    expect($studentUser->notifications()->where('data->title', 'New fee invoice')->count())->toBe(1);
+});
+
 test('accountants can collect partial and full payments but cannot overpay an invoice', function () {
     [$accountant, $year, $schoolClass] = createFeeScenario();
-    [, $student] = createFeeStudent($year, $schoolClass, 'FEE-STUDENT-003');
+    [$studentUser, $student] = createFeeStudent($year, $schoolClass, 'FEE-STUDENT-003');
     app(FeeService::class)->generateInvoices($year->id, $schoolClass->id, $accountant);
     $invoice = Invoice::query()->where('student_id', $student->id)->firstOrFail();
     $paymentData = [
@@ -354,6 +363,7 @@ test('accountants can collect partial and full payments but cannot overpay an in
         ->where('student_id', $student->id)
         ->where('event_type', 'fee.payment_recorded')
         ->firstOrFail();
+    expect($studentUser->notifications()->where('data->title', 'Fee payment recorded')->count())->toBe(1);
     expect($paymentActivity->academic_year_id)->toBe($year->id)
         ->and($paymentActivity->details)->toMatchArray([
             'invoice_id' => $invoice->id,

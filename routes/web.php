@@ -24,12 +24,17 @@ use App\Http\Controllers\FinancialReportController;
 use App\Http\Controllers\GlobalSearchController;
 use App\Http\Controllers\GuardianAccountController;
 use App\Http\Controllers\HomeworkController;
+use App\Http\Controllers\InternalStaffAccounts\AccountSlipController;
+use App\Http\Controllers\InternalStaffAccounts\AccountStatusController;
+use App\Http\Controllers\InternalStaffAccounts\BulkAccountController;
+use App\Http\Controllers\InternalStaffAccounts\InternalStaffAccountController;
 use App\Http\Controllers\InventoryItemController;
 use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\LeaveRequestController;
 use App\Http\Controllers\LibraryController;
 use App\Http\Controllers\LibraryLoanController;
 use App\Http\Controllers\NoticeController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PasswordController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\PermissionController;
@@ -112,6 +117,10 @@ Route::middleware('auth')->group(function (): void {
 
     Route::post('/sections/{section}/teacher-assignments', [TeacherAssignmentController::class, 'storeSection'])->name('sections.teacher-assignments.store');
     Route::post('/sections/{section}/subject-assignments', [TeacherAssignmentController::class, 'storeSubject'])->name('sections.subject-assignments.store');
+    Route::delete('/sections/{section}/teacher-assignments/{assignment}', [TeacherAssignmentController::class, 'destroySection'])
+        ->name('sections.teacher-assignments.destroy');
+    Route::delete('/sections/{section}/subject-assignments/{assignment}', [TeacherAssignmentController::class, 'destroySubject'])
+        ->name('sections.subject-assignments.destroy');
 
     Route::resource('attendance', AttendanceController::class)->except(['update']);
 
@@ -162,7 +171,11 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/results/{exam}/report-card/download', [ResultController::class, 'downloadReportCard'])->name('results.report-card.download');
 
     Route::get('/fees', [FeeController::class, 'index'])->name('fees.index');
+
+    Route::get('/fee-heads/export', [FeeHeadController::class, 'export'])->name('fee-heads.export');
+    Route::post('/fee-heads/import', [FeeHeadController::class, 'import'])->name('fee-heads.import');
     Route::resource('fee-heads', FeeHeadController::class)->parameters(['fee-heads' => 'feeHead']);
+
     Route::resource('fee-structures', FeeStructureController::class)->except('show')->parameters(['fee-structures' => 'feeStructure']);
     Route::get('/invoices/generate', [InvoiceController::class, 'generateForm'])->name('invoices.generate.form');
     Route::post('/invoices/generate', [InvoiceController::class, 'generate'])->name('invoices.generate');
@@ -188,14 +201,40 @@ Route::middleware('auth')->group(function (): void {
     Route::resource('notices', NoticeController::class);
     Route::post('/notices/{notice}/publish', [NoticeController::class, 'publish'])->name('notices.publish');
     Route::post('/notices/{notice}/withdraw', [NoticeController::class, 'withdraw'])->name('notices.withdraw');
-    Route::post('/notifications/read-all', [NoticeController::class, 'markAllRead'])->name('notifications.read-all');
-    Route::post('/notifications/{notificationId}/read', [NoticeController::class, 'markRead'])->name('notifications.read');
+    Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::post('/notifications/{notificationId}/open', [NotificationController::class, 'open'])->name('notifications.open');
+    Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead'])->name('notifications.read-all');
+    Route::post('/notifications/{notificationId}/read', [NotificationController::class, 'markRead'])->name('notifications.read');
 
     Route::resource('subjects', SubjectController::class);
 
     Route::get('/staff/create', [StaffController::class, 'create'])->name('staff.create');
     Route::resource('staff', StaffController::class)->except(['create', 'edit']);
     Route::get('/staff/{staff}/edit', [StaffController::class, 'edit'])->name('staff.edit');
+
+    Route::middleware('can:staff.internal_accounts.manage')->group(function (): void {
+        Route::get('/internal-staff-accounts/create', [InternalStaffAccountController::class, 'create'])->name('internal-staff-accounts.create');
+        Route::post('/internal-staff-accounts', [InternalStaffAccountController::class, 'store'])->name('internal-staff-accounts.store');
+        Route::get('/internal-staff-accounts/bulk', [BulkAccountController::class, 'index'])->name('internal-staff-accounts.bulk.index');
+        Route::post('/internal-staff-accounts/bulk', [BulkAccountController::class, 'store'])->name('internal-staff-accounts.bulk.store');
+    });
+    Route::middleware('can:staff.internal_accounts.view')->group(function (): void {
+        Route::get('/internal-staff-accounts', [InternalStaffAccountController::class, 'index'])->name('internal-staff-accounts.index');
+        Route::get('/internal-staff-accounts/settings', [InternalStaffAccountController::class, 'settings'])->name('internal-staff-accounts.settings');
+        Route::get('/internal-staff-accounts/export', [InternalStaffAccountController::class, 'export'])
+            ->middleware('can:staff.internal_accounts.export')
+            ->name('internal-staff-accounts.export');
+        Route::get('/internal-staff-accounts/{internalStaffAccount}', [InternalStaffAccountController::class, 'show'])->name('internal-staff-accounts.show');
+        Route::get('/internal-staff-accounts/{internalStaffAccount}/slip', [AccountSlipController::class, 'show'])->name('internal-staff-accounts.slip');
+    });
+    Route::middleware('can:staff.internal_accounts.manage')->group(function (): void {
+        Route::get('/internal-staff-accounts/{internalStaffAccount}/edit', [InternalStaffAccountController::class, 'edit'])->name('internal-staff-accounts.edit');
+        Route::put('/internal-staff-accounts/{internalStaffAccount}', [InternalStaffAccountController::class, 'update'])->name('internal-staff-accounts.update');
+        Route::patch('/internal-staff-accounts/{internalStaffAccount}/status', [AccountStatusController::class, 'update'])->name('internal-staff-accounts.status.update');
+        Route::post('/internal-staff-accounts/{internalStaffAccount}/reset-password', [AccountStatusController::class, 'resetPassword'])
+            ->middleware('throttle:5,1')
+            ->name('internal-staff-accounts.reset-password');
+    });
 
     Route::resource('departments', DepartmentController::class)->only(['index', 'store', 'show', 'update', 'destroy']);
     Route::resource('designations', DesignationController::class)->only(['index', 'store', 'show', 'update', 'destroy']);
@@ -209,6 +248,11 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/students/export', [StudentController::class, 'export'])->name('students.export');
     Route::get('/students/import', [StudentImportController::class, 'create'])->name('students.import.create');
     Route::get('/students/import/template', [StudentImportController::class, 'template'])->name('students.import.template');
+
+    Route::get('/students/import/preview/{token}', [StudentImportController::class, 'preview'])->whereUuid('token')->name('students.import.preview');
+    Route::post('/students/import/{token}/confirm', [StudentImportController::class, 'confirm'])->whereUuid('token')->name('students.import.confirm');
+    Route::delete('/students/import/{token}', [StudentImportController::class, 'cancel'])->whereUuid('token')->name('students.import.cancel');
+
     Route::post('/students/import', [StudentImportController::class, 'store'])->name('students.import.store');
     Route::resource('students', StudentController::class);
     Route::post('/students/{student}/enrolments', [StudentController::class, 'storeEnrolment'])->name('students.enrolments.store');

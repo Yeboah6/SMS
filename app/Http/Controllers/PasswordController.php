@@ -13,8 +13,11 @@ class PasswordController extends Controller
 {
     public function edit(Request $request): Response
     {
-        return Inertia::render('Auth/Password', [
+        $internalEmail = $request->user()->internalStaffAccount?->internal_email;
+
+        return Inertia::render($internalEmail ? 'Auth/FirstLogin' : 'Auth/Password', [
             'forced' => (bool) $request->user()->must_change_password,
+            'internalEmail' => $internalEmail,
         ]);
     }
 
@@ -37,9 +40,10 @@ class PasswordController extends Controller
             'password' => Hash::make($validated['password']),
             'must_change_password' => false,
         ])->save();
+        $user->internalStaffAccount?->forceFill(['must_change_password' => false])->save();
 
         return $wasForced
-            ? redirect('/')->with('status', 'Password changed. Welcome!')
+            ? to_route('dashboard')->with('status', 'Password changed. Welcome!')
             : back()->with('status', 'Password updated.');
     }
 }

@@ -17,9 +17,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'assigned_date',
     'due_date',
     'max_points',
+    'type',
 ])]
 class HomeworkAssignment extends Model
 {
+    public const TYPES = ['homework', 'classwork'];
+
     protected function casts(): array
     {
         return [

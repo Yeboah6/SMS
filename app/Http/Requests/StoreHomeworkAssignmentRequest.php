@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests;
 
+use App\Models\HomeworkAssignment;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreHomeworkAssignmentRequest extends FormRequest
 {
@@ -21,6 +23,14 @@ class StoreHomeworkAssignmentRequest extends FormRequest
             'assigned_date' => ['required', 'date', 'after_or_equal:today'],
             'due_date' => ['required', 'date', 'after_or_equal:assigned_date'],
             'max_points' => ['required', 'numeric', 'min:1', 'max:10000'],
+            'type' => ['required', Rule::in(HomeworkAssignment::TYPES)],
         ];
+    }
+
+    protected function prepareForValidation(): void
+    {
+        if ($this->input('type') === 'classwork') {
+            $this->merge(['due_date' => $this->input('assigned_date')]);
+        }
     }
 }

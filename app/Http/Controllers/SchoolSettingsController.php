@@ -138,6 +138,7 @@ class SchoolSettingsController extends Controller
 
         return [
             'school_name' => $settings?->school_name ?? '',
+            'internal_email_domain' => $settings?->internal_email_domain ?? '',
             'motto' => $settings?->motto ?? '',
             'address' => $settings?->address ?? '',
             'phone' => $settings?->phone ?? '',
@@ -148,6 +149,7 @@ class SchoolSettingsController extends Controller
             'fee_settings' => array_replace($defaults['fee_settings'], $settings?->fee_settings ?? []),
             'notification_settings' => array_replace($defaults['notification_settings'], $settings?->notification_settings ?? []),
             'logo_url' => $settings?->logo_path ? Storage::disk('public')->url($settings->logo_path) : null,
+            'login_background_url' => $settings?->login_background_path ? Storage::disk('public')->url($settings->login_background_path) : null,
             // Areas never customised are running on the built-in defaults.
             'uses_default_grades' => $settings === null || empty($settings->grade_settings),
             'uses_default_fees' => $settings === null || empty($settings->fee_settings),

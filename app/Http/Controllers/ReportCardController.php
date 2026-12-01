@@ -6,6 +6,7 @@ use App\Concerns\ManagesExamAccess;
 use App\Enums\AcademicYearStatus;
 use App\Models\Enrolment;
 use App\Models\Exam;
+use App\Models\ExamMark;
 use App\Models\Staff;
 use App\Models\TeacherClassAssignment;
 use App\Models\TeacherSubjectAssignment;
@@ -37,7 +38,7 @@ class ReportCardController extends Controller
     {
         [, $isTeacher, $staff] = $this->authorizeExam($request, $exam);
         abort_unless($request->user()->can('marks.update'), 403);
-        abort_unless($exam->status === 'published', 403);
+        abort_if($exam->status === 'published', 403, 'Results are published. Reopen the examination to change report cards.');
 
         $data = $request->validate([
             'scores' => ['required_without:cards', 'array', 'max:2000'],
@@ -75,13 +76,24 @@ class ReportCardController extends Controller
         return back()->with('status', 'Report card changes saved.');
     }
 
+    private function hasMarks(Exam $exam): bool
+    {
+        return ExamMark::query()
+            ->whereIn('exam_subject_id', $exam->subjects()->select('id'))
+            ->exists();
+    }
+
     private function render(Request $request, Exam $exam, ReportCardService $service, ?int $studentId): Response
     {
         [, $isTeacher, $staff] = $this->authorizeExam($request, $exam);
         abort_unless($request->user()->can('marks.view'), 403);
-        abort_unless($exam->status === 'published', 403, 'Report cards are available once results are published.');
+        abort_unless(
+            $exam->status === 'published' || $this->hasMarks($exam),
+            403,
+            'Report cards are available once marks have been entered.',
+        );
 
-        $exam->load(['schoolClass:id,name', 'term:id,name,start_date,end_date', 'academicYear:id,name']);
+        $exam->load(['schoolClass:id,name', 'term:id,name,start_date,end_date', 'academicYear:id,name,status']);
         $cards = $service->forExam($exam, $studentId);
         $scope = $isTeacher ? $this->teacherScope($exam, $staff) : null;
 

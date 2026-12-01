@@ -18,6 +18,8 @@ use Illuminate\Database\Eloquent\Model;
     'grade_settings',
     'fee_settings',
     'notification_settings',
+    'login_background_path',
+    'internal_email_domain',
 ])]
 class SchoolSetting extends Model
 {

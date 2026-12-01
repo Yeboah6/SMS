@@ -1,9 +1,9 @@
 <?php
 
 use App\Enums\AcademicYearStatus;
+use App\Models\AcademicYear;
 use App\Models\Attendance;
 use App\Models\AttendanceRecord;
-use App\Models\AcademicYear;
 use App\Models\Enrolment;
 use App\Models\Promotion;
 use App\Models\SchoolClass;
@@ -142,6 +142,8 @@ test('students already enrolled in the target year are not listed as promotion c
 test('a bulk promotion preserves source history, creates next-year enrolments and records reasoned overrides', function () {
     [$principal, $sourceYear, $targetYear, $targetClass, $targetSection] = createPromotionScenario();
     $promotedStudent = createPromotionStudent('PROMO-002');
+    $promotedStudentUser = User::factory()->create();
+    $promotedStudent->user()->associate($promotedStudentUser)->save();
     $repeatingStudent = createPromotionStudent('PROMO-003');
     $graduatingStudent = createPromotionStudent('PROMO-007');
     $sourceEnrolment = enrolForPromotion($promotedStudent, $sourceYear);
@@ -175,6 +177,7 @@ test('a bulk promotion preserves source history, creates next-year enrolments an
         'reason' => 'Needs another year to consolidate core skills.',
         'processed_by' => $principal->id,
     ]);
+    expect($promotedStudentUser->notifications()->where('data->title', 'Academic outcome recorded')->count())->toBe(1);
 
     $this->actingAs($principal)->get(route('students.show', $repeatingStudent))
         ->assertInertia(fn ($page) => $page

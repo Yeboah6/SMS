@@ -166,12 +166,14 @@ class SchoolClassController extends Controller
                 'studentsCount' => $section->students->count(),
                 'teacherAssignments' => $canManageTeachers
                     ? $section->teacherClassAssignments->map(fn ($assignment): array => [
+                        'id' => $assignment->id,
                         'staffId' => $assignment->staff_id,
                         'name' => $assignment->staff->name,
                     ])->values()
                     : [],
                 'subjectAssignments' => $canManageTeachers
                     ? $section->teacherSubjectAssignments->map(fn ($assignment): array => [
+                        'id' => $assignment->id,
                         'staffId' => $assignment->staff_id,
                         'staffName' => $assignment->staff->name,
                         'subjectId' => $assignment->subject_id,

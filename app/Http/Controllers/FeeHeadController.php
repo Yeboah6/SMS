@@ -6,6 +6,7 @@ use App\Http\Requests\StoreFeeHeadRequest;
 use App\Models\AcademicYear;
 use App\Models\FeeHead;
 use App\Models\FeeStructure;
+use App\Services\FeeHeadImportService;
 use App\Services\FeeService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
@@ -14,6 +15,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /** Step 1 of the fee workflow: the catalogue of charge types. */
 class FeeHeadController extends Controller
@@ -133,6 +135,47 @@ class FeeHeadController extends Controller
         }
 
         return to_route('fee-heads.index')->with('status', 'Fee head deleted.');
+    }
+
+    public function import(Request $request, FeeHeadImportService $importer): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user->can('fee_heads.create') && $user->can('fee_heads.update'), 403);
+        $request->validate(['file' => ['required', 'file', 'mimes:xlsx,xls,csv,txt', 'max:2048']]);
+
+        $result = $importer->import($request->file('file'), $user);
+
+        return back()->with('status', "Fee heads imported: {$result['created']} added, {$result['updated']} updated.");
+    }
+
+    public function export(Request $request): StreamedResponse
+    {
+        abort_unless($request->user()->can('fee_heads.view'), 403);
+
+        $heads = FeeHead::query()->orderBy('name')->lazy();
+
+        return response()->streamDownload(function () use ($heads): void {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF"); // so Excel reads the file as UTF-8
+            fputcsv($out, FeeHeadImportService::COLUMNS, ',', '"', '', "\n");
+
+            foreach ($heads as $head) {
+                fputcsv($out, [
+                    $this->safeCell($head->code),
+                    $this->safeCell($head->name),
+                    $this->safeCell((string) $head->description),
+                    $head->is_active ? 'yes' : 'no',
+                ], ',', '"', '', "\n");
+            }
+
+            fclose($out);
+        }, 'fee-heads-'.now()->format('Y-m-d-His').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    /** Stops spreadsheet apps from running a cell that starts with = + - or @ as a formula. */
+    private function safeCell(string $value): string
+    {
+        return preg_match('/^[\x00-\x20]*[=+\-@]/', $value) === 1 ? "'".$value : $value;
     }
 
     private function payload(FeeHead $head): array

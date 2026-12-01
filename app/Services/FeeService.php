@@ -22,7 +22,10 @@ use Illuminate\Validation\ValidationException;
 
 class FeeService
 {
-    public function __construct(private StudentActivityService $activities) {}
+    public function __construct(
+        private StudentActivityService $activities,
+        private WorkflowNotificationService $notifications,
+    ) {}
 
     /**
      * @param  array{code: string, name: string, description?: ?string, is_active?: bool}  $data
@@ -267,6 +270,12 @@ class FeeService
                     'invoice_status' => $lockedInvoice->status,
                 ],
             );
+            $this->notifications->notifyStudents(
+                [$student],
+                'Fee payment recorded',
+                'A payment of '.$this->decimalAmount($amount).' was recorded for invoice '.$lockedInvoice->invoice_number.'.',
+                route('fees.index', [], false),
+            );
 
             return $payment->refresh();
         });
@@ -392,6 +401,12 @@ class FeeService
                     'total_amount' => $invoice->total_amount,
                     'due_date' => $invoice->due_date->toDateString(),
                 ],
+            );
+            $this->notifications->notifyStudents(
+                [$enrolment->student],
+                'New fee invoice',
+                'Invoice '.$invoice->invoice_number.' has been issued and is due '.$invoice->due_date->toDateString().'.',
+                route('fees.index', [], false),
             );
         }
 

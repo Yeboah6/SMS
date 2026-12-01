@@ -43,9 +43,10 @@ class StudentImportService
     public function __construct(private StudentProfileService $students) {}
 
     /** @return array{rows: list<array<string, mixed>>, errors: list<array{line: int, messages: list<string>}>} */
-    public function read(UploadedFile $file): array
+    public function read(UploadedFile|string $file): array
     {
-        $handle = fopen($file->getRealPath(), 'r');
+        $path = $file instanceof UploadedFile ? $file->getRealPath() : $file;
+        $handle = fopen($path, 'r');
         $firstLine = (string) fgets($handle);
         rewind($handle);
         $delimiter = substr_count($firstLine, ';') > substr_count($firstLine, ',') ? ';' : ',';
@@ -94,6 +95,64 @@ class StudentImportService
         fclose($handle);
 
         return ['rows' => $rows, 'errors' => []];
+    }
+
+    /**
+     * Summary, display rows and duplicate warnings for the preview. Rows must already be valid.
+     *
+     * @return array{total: int, withNumber: int, generated: int, rows: list<array<string, mixed>>, warnings: list<array{line: int, message: string}>}
+     */
+    public function preview(array $rows): array
+    {
+        $identity = fn (?string $first, ?string $last, ?string $dob): string => strtolower(trim((string) $first)).'|'.strtolower(trim((string) $last)).'|'.$dob;
+
+        $existing = Student::query()
+            ->whereIn('date_of_birth', collect($rows)->pluck('date_of_birth')->unique()->all())
+            ->get(['first_name', 'last_name', 'date_of_birth'])
+            ->mapWithKeys(fn (Student $student): array => [
+                $identity($student->first_name, $student->last_name, $student->date_of_birth?->toDateString()) => true,
+            ]);
+
+        $seen = [];
+        $warnings = [];
+        $flagged = [];
+
+        foreach ($rows as $row) {
+            $key = $identity($row['first_name'], $row['last_name'], $row['date_of_birth']);
+            $name = trim($row['first_name'].' '.$row['last_name']);
+
+            if ($existing->has($key)) {
+                $warnings[] = ['line' => $row['line'], 'message' => "a student named {$name} with the same date of birth already exists."];
+                $flagged[$row['line']] = true;
+            }
+            if (isset($seen[$key])) {
+                $warnings[] = ['line' => $row['line'], 'message' => "same name and date of birth as line {$seen[$key]}."];
+                $flagged[$row['line']] = true;
+                $flagged[$seen[$key]] = true;
+            }
+            $seen[$key] ??= $row['line'];
+        }
+
+        $withNumber = collect($rows)->filter(fn (array $row): bool => ($row['admission_number'] ?? null) !== null)->count();
+
+        return [
+            'total' => count($rows),
+            'withNumber' => $withNumber,
+            'generated' => count($rows) - $withNumber,
+            'rows' => collect($rows)->map(fn (array $row): array => [
+                'line' => $row['line'],
+                'admissionNumber' => $row['admission_number'] ?? null,
+                'name' => implode(' ', array_filter([$row['first_name'], $row['middle_name'] ?? null, $row['last_name']])),
+                'dateOfBirth' => $row['date_of_birth'],
+                'gender' => $row['gender'],
+                'status' => $row['status'],
+                'guardianName' => $row['guardian_name'],
+                'guardianRelationship' => $row['guardian_relationship'],
+                'guardianPhone' => $row['guardian_phone'],
+                'flagged' => isset($flagged[$row['line']]),
+            ])->all(),
+            'warnings' => $warnings,
+        ];
     }
 
     /** @return list<array{line: int, messages: list<string>}> */
